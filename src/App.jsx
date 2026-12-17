@@ -18,13 +18,26 @@ async function api(path, options = {}) {
     ...options,
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, ...options.headers },
   })
-  const data = await response.json()
   if (response.status === 401 && !path.startsWith('/auth/')) {
     localStorage.removeItem('fuglide_token')
     localStorage.removeItem('fuglide_admin')
     if (window.location.pathname !== '/login') window.location.replace('/login')
   }
-  if (!response.ok) throw new Error(data.error || 'Request failed')
+  const contentType = (response.headers.get('content-type') || '').toLowerCase()
+  const body = await response.text()
+  let data = {}
+  if (body.trim()) {
+    if (contentType.includes('application/json') || contentType.includes('+json')) {
+      try {
+        data = JSON.parse(body)
+      } catch {
+        throw new Error(`API returned invalid JSON (HTTP ${response.status}).`)
+      }
+    } else {
+      throw new Error(`API returned a non-JSON response (HTTP ${response.status}). Check that the backend API is deployed and configured.`)
+    }
+  }
+  if (!response.ok) throw new Error(data.error || `Request failed (HTTP ${response.status})`)
   return data
 }
 
@@ -423,7 +436,11 @@ function Certificates({studentId}) {
 
 async function downloadPdf(url, filename) {
   const response=await fetch(url,{headers:{Authorization:`Bearer ${localStorage.getItem('fuglide_token')}`}})
-  if(!response.ok){const result=await response.json();throw new Error(result.error||'Unable to download certificate')}
+  if(!response.ok){
+    const contentType=(response.headers.get('content-type')||'').toLowerCase()
+    const result=contentType.includes('application/json')||contentType.includes('+json')?await response.json():null
+    throw new Error(result?.error||`Unable to download certificate (HTTP ${response.status})`)
+  }
   const blob=await response.blob()
   const objectUrl=URL.createObjectURL(blob)
   const link=document.createElement('a');link.href=objectUrl;link.download=filename;link.click()

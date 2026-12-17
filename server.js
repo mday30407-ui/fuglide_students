@@ -11,17 +11,25 @@ const corsOrigins = (process.env.CORS_ORIGINS || '')
   .split(',')
   .map(origin => origin.trim())
   .filter(Boolean)
+let databaseConnectionPromise
 
-app.use(cors({
+app.use((req, res, next) => cors({
   origin(origin, callback) {
-    if (!origin || corsOrigins.includes(origin) || (process.env.NODE_ENV !== 'production' && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin))) {
+    let sameOrigin = false
+    if (origin) {
+      try { sameOrigin = new URL(origin).host === req.get('host') }
+      catch { sameOrigin = false }
+    }
+    if (!origin || sameOrigin || corsOrigins.includes(origin) || (process.env.NODE_ENV !== 'production' && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin))) {
       callback(null, true)
       return
     }
-    callback(new Error('Origin not allowed'))
+    const error = new Error('Origin not allowed')
+    error.status = 403
+    callback(error)
   },
   credentials: true
-}))
+})(req, res, next))
 app.use(express.json({ limit: '10mb' }))
 
 const timestamps = { timestamps: true }
@@ -109,7 +117,7 @@ mongoose.model('Settings', new mongoose.Schema({
 const auth = (req, res, next) => {
   const token = req.headers.authorization?.replace('Bearer ', '')
   if (!token) return res.status(401).json({ error: 'Authentication required' })
-  try { req.admin = jwt.verify(token, process.env.JWT_SECRET || 'change-this-in-production'); next() }
+  try { req.admin = jwt.verify(token, process.env.JWT_SECRET); next() }
   catch { res.status(401).json({ error: 'Invalid or expired session' }) }
 }
 const nextId = async (Model, field, prefix) => {
@@ -190,9 +198,12 @@ app.post('/api/auth/login', async (req, res) => {
     const admin = await Admin.findOne({ email: email?.toLowerCase() })
     if (!admin || !await bcrypt.compare(password, admin.passwordHash)) return res.status(401).json({ error: 'Invalid email or password' })
     if (!admin.active) return res.status(403).json({ error: 'Account is inactive' })
-    const token = jwt.sign({ id: admin._id, role: admin.role, name: admin.name }, process.env.JWT_SECRET || 'change-this-in-production', { expiresIn: '8h' })
+    const token = jwt.sign({ id: admin._id, role: admin.role, name: admin.name }, process.env.JWT_SECRET, { expiresIn: '8h' })
     res.json({ token, admin: { id: admin._id, name: admin.name, email: admin.email, role: admin.role } })
-  } catch (error) { res.status(500).json({ error: error.message }) }
+  } catch (error) {
+    console.error(`Login request failed: ${error.name || 'Error'}`)
+    res.status(500).json({ error: 'Unable to authenticate at this time' })
+  }
 })
 
 app.post('/api/auth/bootstrap', async (req, res) => {
@@ -452,41 +463,81 @@ app.put('/api/settings', async (req, res) => {
   res.json(settings ? await mongoose.model('Settings').findByIdAndUpdate(settings._id, req.body, { new: true, upsert: true }) : await mongoose.model('Settings').create(req.body))
 })
 
-async function startServer() {
+app.use('/api', (_req, res) => res.status(404).json({ error: 'API endpoint not found' }))
+app.use((error, _req, res, next) => {
+  if (res.headersSent) return next(error)
+  const status = Number.isInteger(error.status) && error.status >= 400 && error.status < 500 ? error.status : 500
+  const message = status === 403 ? 'Origin not allowed' :
+    status === 400 ? 'Invalid JSON request body' :
+      status === 413 ? 'Request body is too large' : 'Internal server error'
+  if (status >= 500) console.error(`API request failed: ${error.name || 'Error'}`)
+  res.status(status).json({ error: message })
+})
+
+export { app }
+
+export async function connectDatabase() {
   const mongoUri = process.env.MONGODB_URI?.trim()
   if (!mongoUri) {
-    console.error('Backend startup aborted: MONGODB_URI is missing')
-    process.exitCode = 1
-    return
+    const error = new Error('MONGODB_URI is missing')
+    error.code = 'MISSING_MONGODB_URI'
+    throw error
   }
   if (!mongoUri.startsWith('mongodb+srv://') || mongoUri.includes('DATABASE_USERNAME') || mongoUri.includes('DATABASE_PASSWORD')) {
-    console.error('Backend startup aborted: configure a valid MongoDB Atlas MONGODB_URI')
-    process.exitCode = 1
-    return
+    const error = new Error('A valid MongoDB Atlas URI is required')
+    error.code = 'INVALID_MONGODB_URI'
+    throw error
   }
-
-  try {
-    await mongoose.connect(mongoUri, {
+  if (mongoose.connection.readyState === 1) return mongoose.connection
+  if (!databaseConnectionPromise) {
+    databaseConnectionPromise = mongoose.connect(mongoUri, {
       serverSelectionTimeoutMS: 10000,
       maxPoolSize: 10,
       minPoolSize: 1,
       retryWrites: true,
       w: 'majority'
+    }).then(() => {
+      console.log('MongoDB Atlas connected successfully')
+      return mongoose.connection
+    }).catch(error => {
+      databaseConnectionPromise = undefined
+      const connectionError = new Error('MongoDB Atlas connection failed')
+      connectionError.name = error.name || 'MongoDBError'
+      connectionError.code = 'DATABASE_CONNECTION_FAILED'
+      throw connectionError
     })
-    console.log('MongoDB Atlas connected successfully')
+  }
+  return databaseConnectionPromise
+}
 
+export async function initializeBackend() {
+  if (!process.env.JWT_SECRET?.trim()) {
+    const error = new Error('JWT_SECRET is missing')
+    error.code = 'MISSING_JWT_SECRET'
+    throw error
+  }
+  return connectDatabase()
+}
+
+async function startServer() {
+  try {
+    await initializeBackend()
     app.listen(process.env.PORT || 5000, () => {
       console.log(`FU-GLIDE backend started successfully`)
       console.log(`FU-GLIDE API running on port ${process.env.PORT || 5000}`)
     })
   } catch (error) {
-    console.error(`MongoDB Atlas connection failed: ${error.name || 'ConnectionError'}`)
+    if (error.code === 'MISSING_MONGODB_URI') console.error('Backend startup aborted: MONGODB_URI is missing')
+    else if (error.code === 'INVALID_MONGODB_URI') console.error('Backend startup aborted: configure a valid MongoDB Atlas MONGODB_URI')
+    else if (error.code === 'MISSING_JWT_SECRET') console.error('Backend startup aborted: JWT_SECRET is missing')
+    else console.error(`MongoDB Atlas connection failed: ${error.name || 'ConnectionError'}`)
     process.exitCode = 1
   }
 }
 
 mongoose.connection.on('disconnected', () => {
+  databaseConnectionPromise = undefined
   if (process.env.NODE_ENV === 'production') console.error('MongoDB Atlas connection disconnected')
 })
 
-startServer()
+if (process.env.VERCEL !== '1') startServer()
