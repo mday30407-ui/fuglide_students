@@ -13,6 +13,13 @@ const corsOrigins = (process.env.CORS_ORIGINS || '')
   .filter(Boolean)
 let databaseConnectionPromise
 
+function logBackendUnavailable(error, context) {
+  if (error.code === 'MISSING_MONGODB_URI') console.error(`${context}: MONGODB_URI is missing`)
+  else if (error.code === 'INVALID_MONGODB_URI') console.error(`${context}: configure a valid MongoDB Atlas MONGODB_URI`)
+  else if (error.code === 'MISSING_JWT_SECRET') console.error(`${context}: JWT_SECRET is missing`)
+  else console.error(`${context}: ${error.name || 'ConnectionError'}`)
+}
+
 app.use((req, res, next) => cors({
   origin(origin, callback) {
     let sameOrigin = false
@@ -31,6 +38,15 @@ app.use((req, res, next) => cors({
   credentials: true
 })(req, res, next))
 app.use(express.json({ limit: '10mb' }))
+app.use('/api', async (_req, res, next) => {
+  try {
+    await initializeBackend()
+    next()
+  } catch (error) {
+    logBackendUnavailable(error, 'API request unavailable')
+    res.status(503).json({ error: 'Service temporarily unavailable. Check backend configuration.' })
+  }
+})
 
 const timestamps = { timestamps: true }
 const Admin = mongoose.model('Admin', new mongoose.Schema({
@@ -490,7 +506,12 @@ export async function connectDatabase() {
   }
   if (mongoose.connection.readyState === 1) return mongoose.connection
   if (!databaseConnectionPromise) {
+    const parsedMongoUri = new URL(mongoUri)
+    const uriDatabaseName = decodeURIComponent(parsedMongoUri.pathname.slice(1).split('/')[0] || '')
+    const databaseName = 'fuglide'
+    console.log(`MongoDB Atlas target: host=${parsedMongoUri.hostname} database=${databaseName} URI database=${uriDatabaseName || '(not set)'}`)
     databaseConnectionPromise = mongoose.connect(mongoUri, {
+      dbName: databaseName,
       serverSelectionTimeoutMS: 10000,
       maxPoolSize: 10,
       minPoolSize: 1,
@@ -501,6 +522,21 @@ export async function connectDatabase() {
       return mongoose.connection
     }).catch(error => {
       databaseConnectionPromise = undefined
+      const redactUri = value => String(value || '').replace(/mongodb(?:\+srv)?:\/\/[^\s"'<>]+/gi, '[MongoDB URI redacted]')
+      const servers = [...(error.reason?.servers?.values?.() || [])]
+        .filter(server => server.error)
+        .map(server => ({
+          address: server.address,
+          name: server.error.name,
+          code: server.error.code,
+          message: redactUri(server.error.message)
+        }))
+      console.error('MongoDB Atlas connection failure:', JSON.stringify({
+        name: error.name || 'MongoDBError',
+        code: error.code || null,
+        message: redactUri(error.message),
+        servers
+      }))
       const connectionError = new Error('MongoDB Atlas connection failed')
       connectionError.name = error.name || 'MongoDBError'
       connectionError.code = 'DATABASE_CONNECTION_FAILED'
@@ -519,20 +555,17 @@ export async function initializeBackend() {
   return connectDatabase()
 }
 
-async function startServer() {
-  try {
-    await initializeBackend()
-    app.listen(process.env.PORT || 5000, () => {
-      console.log(`FU-GLIDE backend started successfully`)
-      console.log(`FU-GLIDE API running on port ${process.env.PORT || 5000}`)
-    })
-  } catch (error) {
-    if (error.code === 'MISSING_MONGODB_URI') console.error('Backend startup aborted: MONGODB_URI is missing')
-    else if (error.code === 'INVALID_MONGODB_URI') console.error('Backend startup aborted: configure a valid MongoDB Atlas MONGODB_URI')
-    else if (error.code === 'MISSING_JWT_SECRET') console.error('Backend startup aborted: JWT_SECRET is missing')
-    else console.error(`MongoDB Atlas connection failed: ${error.name || 'ConnectionError'}`)
+function startServer() {
+  const port = process.env.PORT || 5000
+  const server = app.listen(port, '0.0.0.0', () => {
+    console.log('FU-GLIDE backend started successfully')
+    console.log(`FU-GLIDE API listening on 0.0.0.0:${port}`)
+  })
+  server.on('error', error => {
+    console.error(`FU-GLIDE backend listener failed: ${error.code || error.name || 'Error'}`)
     process.exitCode = 1
-  }
+  })
+  initializeBackend().catch(error => logBackendUnavailable(error, 'Backend startup database check deferred'))
 }
 
 mongoose.connection.on('disconnected', () => {
@@ -540,4 +573,4 @@ mongoose.connection.on('disconnected', () => {
   if (process.env.NODE_ENV === 'production') console.error('MongoDB Atlas connection disconnected')
 })
 
-if (process.env.VERCEL !== '1') startServer()
+startServer()
