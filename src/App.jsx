@@ -21,7 +21,7 @@ const certificateDateText = value => {
 }
 const DEFAULT_CERTIFICATE_BODY = `This is to certify that {{studentName}}{{studentDetailsPhrase}} has successfully completed their internship in {{courseName}} at FU-GLIDE – Innovation Intelligence Network from {{internshipStartDate}} to {{internshipEndDate}}.
 
-During the internship, they studied the organization's structure, management practices, departmental functions and work processes as part of their organizational study.
+During the internship, they gained practical exposure to the organization's structure, operations, professional practices, departmental activities, and day-to-day work processes relevant to their area of study.
 
 During this period they were sincere and punctual, and showed a keen interest in learning. Their conduct and character were good.
 
