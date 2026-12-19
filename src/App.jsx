@@ -10,6 +10,11 @@ import {
 import './App.css'
 
 const API = (import.meta.env.DEV ? '/api' : import.meta.env.VITE_API_URL || '/api').replace(/\/$/, '')
+const apiUrl = path => {
+  if (/^https?:\/\//i.test(path)) return path
+  const endpoint = path === '/api' ? '' : path.startsWith('/api/') ? path.slice(4) : path
+  return `${API}${endpoint.startsWith('/') || !endpoint ? endpoint : `/${endpoint}`}`
+}
 const empty = (value) => value ?? '—'
 const CERTIFICATE_COMPANY_SUBTITLE = 'INNOVATION INTELLIGENCE NETWORK'
 const CERTIFICATE_COMPANY_ADDRESS = 'RMV Complex, Palani Road, Dindigul, Tamil Nadu – 624001'
@@ -55,7 +60,7 @@ const certificatePdfUrl = (certificate) =>
 
 async function api(path, options = {}) {
   const token = localStorage.getItem('fuglide_token')
-  const response = await fetch(`${API}${path}`, {
+  const response = await fetch(apiUrl(path), {
     ...options,
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, ...options.headers },
   })
@@ -582,7 +587,7 @@ function Certificates({studentId}) {
 }
 
 async function downloadPdf(url, filename) {
-  const response=await fetch(url,{headers:{Authorization:`Bearer ${localStorage.getItem('fuglide_token')}`}})
+  const response=await fetch(apiUrl(url),{headers:{Authorization:`Bearer ${localStorage.getItem('fuglide_token')}`}})
   if(!response.ok){
     const contentType=(response.headers.get('content-type')||'').toLowerCase()
     const result=contentType.includes('application/json')||contentType.includes('+json')?await response.json():null
@@ -590,8 +595,10 @@ async function downloadPdf(url, filename) {
   }
   const blob=await response.blob()
   const objectUrl=URL.createObjectURL(blob)
-  const link=document.createElement('a');link.href=objectUrl;link.download=filename;link.click()
-  URL.revokeObjectURL(objectUrl)
+  const link=document.createElement('a')
+  link.href=objectUrl;link.download=filename
+  document.body.appendChild(link);link.click();link.remove()
+  window.setTimeout(()=>URL.revokeObjectURL(objectUrl),1000)
 }
 
 async function createCertificatePdf(data) {
@@ -747,6 +754,11 @@ function CertificateEditor() {
   if(error&&!certificate)return <div className="alert error">{error}</div>
   if(!certificate||!data)return <div className="loading">Loading certificate…</div>
   const current=certificate.history?.find(item=>item.version===certificate.currentVersion)
+  const downloadCurrent=async()=>{
+    setError('')
+    try{await downloadPdf(current?.pdfUrl,`${certificate.certificateNumber}-v${current?.version}.pdf`)}
+    catch(e){setError(e.message)}
+  }
   return <>
     <button className="back-button" onClick={()=>navigate(`/admin/students/${certificate.student?._id}`)}>← Student profile</button>
     <PageHeader title={viewOnly?'View Certificate':'Certificate Editor'} description={`${certificate.student?.fullName} · ${certificate.course?.name} · ${certificate.certificateNumber}`} action={viewOnly?<button className="button primary" onClick={()=>setViewOnly(false)}><Pencil size={16}/>Edit Certificate</button>:null}/>
@@ -765,7 +777,7 @@ function CertificateEditor() {
           {!viewOnly&&<button className="button secondary" disabled={busy} onClick={save}><Save size={15}/>Save Changes</button>}
           <button className="button secondary" onClick={()=>previewRef.current?.scrollIntoView({behavior:'smooth'})}><Eye size={15}/>Preview</button>
           {!viewOnly&&<button className="button primary" disabled={busy} onClick={generate}>{busy?'Generating…':'Generate PDF'}</button>}
-          {current?.pdfUrl&&<button className="button secondary" onClick={()=>downloadPdf(current.pdfUrl,`${certificate.certificateNumber}-v${current.version}.pdf`)}><Download size={15}/>Download PDF</button>}
+          {current?.pdfUrl&&<button className="button secondary" onClick={downloadCurrent}><Download size={15}/>Download PDF</button>}
           {certificate.status==='Generated'&&<button className="button primary" onClick={issue}>Issue Certificate</button>}
           <button className="button secondary" onClick={()=>navigate(`/admin/students/${certificate.student?._id}`)}>Cancel</button>
         </div>
