@@ -59,6 +59,10 @@ const Student = mongoose.model('Student', new mongoose.Schema({
   pinCode: String, country: { type: String, default: 'India' }, college: String, department: String,
   degree: String, academicYear: String, registerNumber: String, photoUrl: String
 }, timestamps))
+const StudentIdCounter = mongoose.model('StudentIdCounter', new mongoose.Schema({
+  _id: String,
+  sequence: { type: Number, required: true, min: 0 }
+}, { collection: 'counters', versionKey: false }))
 const Course = mongoose.model('Course', new mongoose.Schema({
   courseId: { type: String, required: true, unique: true }, name: { type: String, required: true },
   category: String, description: String, duration: String, totalHours: Number, mode: String,
@@ -139,6 +143,63 @@ const auth = (req, res, next) => {
 const nextId = async (Model, field, prefix) => {
   const count = await Model.countDocuments()
   return `${prefix}-${String(count + 1).padStart(4, '0')}`
+}
+const STUDENT_ID_COUNTER = 'studentId'
+const highestExistingStudentId = async () => {
+  const [result] = await Student.aggregate([
+    { $match: { studentId: { $regex: /^FGS-\d+$/ } } },
+    {
+      $project: {
+        sequence: {
+          $convert: {
+            input: { $arrayElemAt: [{ $split: ['$studentId', '-'] }, 1] },
+            to: 'long',
+            onError: 0,
+            onNull: 0
+          }
+        }
+      }
+    },
+    { $group: { _id: null, maxSequence: { $max: '$sequence' } } }
+  ])
+  return Number(result?.maxSequence || 0)
+}
+const isDuplicateStudentId = error => error?.code === 11000 && (
+  error.keyPattern?.studentId !== undefined ||
+  error.keyValue?.studentId !== undefined ||
+  /index:\s*studentId_1\b/.test(error.message || '')
+)
+const syncStudentIdCounter = async () => {
+  const maxSequence = await highestExistingStudentId()
+  try {
+    await StudentIdCounter.updateOne(
+      { _id: STUDENT_ID_COUNTER },
+      { $max: { sequence: maxSequence } },
+      { upsert: true }
+    )
+  } catch (error) {
+    if (error.code !== 11000 || !await StudentIdCounter.exists({ _id: STUDENT_ID_COUNTER })) throw error
+  }
+}
+const nextStudentId = async () => {
+  await syncStudentIdCounter()
+  const counter = await StudentIdCounter.findOneAndUpdate(
+    { _id: STUDENT_ID_COUNTER },
+    { $inc: { sequence: 1 } },
+    { new: true }
+  )
+  if (!counter) throw new Error('Student ID counter could not be updated')
+  return `FGS-${String(counter.sequence).padStart(4, '0')}`
+}
+const createStudentWithUniqueId = async studentData => {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const studentId = await nextStudentId()
+    try {
+      return await Student.create({ ...studentData, studentId })
+    } catch (error) {
+      if (!isDuplicateStudentId(error) || attempt === 2) throw error
+    }
+  }
 }
 const populateEnrollment = (q) => q.populate('student course batch')
 const certificateNumber = async () => {
@@ -309,8 +370,16 @@ app.route('/api/students').get(async (req, res) => {
   try {
     const duplicate = await Student.findOne({ $or: [{ email: req.body.email }, { mobile: req.body.mobile }].filter(x => Object.values(x)[0]) })
     if (duplicate) return res.status(409).json({ error: 'A student with this email or mobile number already exists' })
-    res.status(201).json(await Student.create({ ...req.body, studentId: await nextId(Student, 'studentId', 'FGS') }))
-  } catch (error) { res.status(400).json({ error: error.message }) }
+    res.status(201).json(await createStudentWithUniqueId(req.body))
+  } catch (error) {
+    if (isDuplicateStudentId(error)) {
+      return res.status(503).json({ error: 'Unable to allocate a unique Student ID. Please retry registration.' })
+    }
+    if (error.code === 11000) {
+      return res.status(409).json({ error: 'A student with these details already exists' })
+    }
+    res.status(400).json({ error: error.message })
+  }
 })
 app.route('/api/students/:id').get(async (req, res) => {
   const student = await Student.findById(req.params.id)
