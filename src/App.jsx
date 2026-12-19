@@ -11,8 +11,9 @@ import './App.css'
 
 const API = (import.meta.env.DEV ? '/api' : import.meta.env.VITE_API_URL || '/api').replace(/\/$/, '')
 const apiUrl = path => {
-  if (/^https?:\/\//i.test(path)) return path
-  const endpoint = path === '/api' ? '' : path.startsWith('/api/') ? path.slice(4) : path
+  const parsedUrl = /^https?:\/\//i.test(path) ? new URL(path) : null
+  const requestPath = parsedUrl ? `${parsedUrl.pathname}${parsedUrl.search}` : path
+  const endpoint = requestPath === '/api' ? '' : requestPath.startsWith('/api/') ? requestPath.slice(4) : requestPath
   return `${API}${endpoint.startsWith('/') || !endpoint ? endpoint : `/${endpoint}`}`
 }
 const empty = (value) => value ?? '—'
