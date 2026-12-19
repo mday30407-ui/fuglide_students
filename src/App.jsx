@@ -3,7 +3,7 @@ import { BrowserRouter, NavLink, Navigate, Route, Routes, useLocation, useNaviga
 import {
   LayoutDashboard, Users, GraduationCap, CalendarDays, ClipboardCheck, TrendingUp,
   Award, Settings as SettingsIcon, LogOut, Menu, Search, Plus, ChevronRight, X,
-  Eye, Pencil, Download, RotateCcw, Save, FileText
+  Eye, Pencil, Download, RotateCcw, Save, FileText, Trash2
 } from 'lucide-react'
 import './App.css'
 
@@ -229,15 +229,48 @@ function Batches() {
 function Students() {
   const navigate = useNavigate()
   const [students,setStudents]=useState([]), [search,setSearch]=useState('')
+  const [studentToDelete,setStudentToDelete]=useState(null), [deletePassword,setDeletePassword]=useState('')
+  const [deleteError,setDeleteError]=useState(''), [deletingStudentId,setDeletingStudentId]=useState('')
+  const [success,setSuccess]=useState('')
+  const deleteRequestInProgress=useRef(false)
   const load=()=>api('/students').then(setStudents)
   useEffect(() => { load() }, [])
   const submitSearch=async e=>{e.preventDefault();api(`/students?search=${encodeURIComponent(search)}`).then(setStudents)}
+  const openDelete=student=>{
+    setStudentToDelete(student);setDeletePassword('');setDeleteError('');setSuccess('')
+  }
+  const closeDelete=()=>{
+    if(deleteRequestInProgress.current)return
+    setStudentToDelete(null);setDeletePassword('');setDeleteError('')
+  }
+  const confirmDelete=async e=>{
+    e.preventDefault()
+    if(!studentToDelete||deleteRequestInProgress.current)return
+    deleteRequestInProgress.current=true
+    setDeleteError('');setDeletingStudentId(studentToDelete._id)
+    try{
+      await api(`/students/${studentToDelete._id}`,{method:'DELETE',body:JSON.stringify({password:deletePassword})})
+      setStudents(current=>current.filter(student=>student._id!==studentToDelete._id))
+      setSuccess(`${studentToDelete.fullName} (${studentToDelete.studentId}) was deleted successfully.`)
+      setStudentToDelete(null);setDeletePassword('')
+    }catch(err){setDeletePassword('');setDeleteError(err.message)}
+    finally{deleteRequestInProgress.current=false;setDeletingStudentId('')}
+  }
   return <>
     <PageHeader title="All Students" description="Search, review and manage student records" action={<NavLink className="button primary" to="/admin/students/add"><Plus size={17}/>Register student</NavLink>} />
+    {success&&<div className="alert" role="status">{success}</div>}
     <div className="panel">
       <form className="table-toolbar" onSubmit={submitSearch}><div className="search-box"><Search size={17}/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search name, ID, email or college"/></div><button className="button secondary">Search</button></form>
-      <div className="table-wrap"><table><thead><tr><th>Student</th><th>ID</th><th>College</th><th>Department</th><th>Contact</th><th>Enrollments</th><th></th></tr></thead><tbody>{students.map(s=><tr key={s._id}><td><strong>{s.fullName}</strong><small className="cell-id">{s.email}</small></td><td>{s.studentId}</td><td>{empty(s.college)}</td><td>{empty(s.department)}</td><td>{s.mobile}</td><td><span className="count-chip">{s.enrollments?.length||0}</span></td><td><button className="icon-button" onClick={()=>navigate(`/admin/students/${s._id}`)}><ChevronRight size={17}/></button></td></tr>)}</tbody></table></div>
+      <div className="table-wrap"><table><thead><tr><th>Student</th><th>ID</th><th>College</th><th>Department</th><th>Contact</th><th>Enrollments</th><th>Actions</th></tr></thead><tbody>{students.map(s=><tr key={s._id}><td><strong>{s.fullName}</strong><small className="cell-id">{s.email}</small></td><td>{s.studentId}</td><td>{empty(s.college)}</td><td>{empty(s.department)}</td><td>{s.mobile}</td><td><span className="count-chip">{s.enrollments?.length||0}</span></td><td><div className="row-actions"><button className="icon-button" aria-label={`View ${s.fullName}`} onClick={()=>navigate(`/admin/students/${s._id}`)}><ChevronRight size={17}/></button><button className="button danger" disabled={Boolean(deletingStudentId)} onClick={()=>openDelete(s)}><Trash2 size={14}/>Delete</button></div></td></tr>)}</tbody></table></div>
     </div>
+    {studentToDelete&&<Modal title="Confirm Student Deletion" onClose={closeDelete}>
+      <form className="form-grid" onSubmit={confirmDelete}>
+        <p>Delete <strong>{studentToDelete.fullName}</strong> (Student ID: <strong>{studentToDelete.studentId}</strong>)? Only this student record will be deleted; enrollment and certificate history will remain.</p>
+        {deleteError&&<div className="alert error" role="alert">{deleteError}</div>}
+        <label>Re-enter your admin login password<input type="password" required value={deletePassword} autoComplete="off" onChange={e=>setDeletePassword(e.target.value)}/></label>
+        <div className="form-actions"><button type="button" className="button secondary" disabled={Boolean(deletingStudentId)} onClick={closeDelete}>Cancel</button><button className="button danger" disabled={Boolean(deletingStudentId)||!deletePassword}>{deletingStudentId?'Deleting…':'Confirm Delete'}</button></div>
+      </form>
+    </Modal>}
   </>
 }
 

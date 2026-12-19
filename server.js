@@ -319,6 +319,33 @@ app.route('/api/students/:id').get(async (req, res) => {
   res.json({ ...student.toObject(), enrollments })
 }).put(async (req, res) => res.json(await Student.findByIdAndUpdate(req.params.id, req.body, { new: true, runValidators: true })))
 
+app.delete('/api/students/:id', async (req, res) => {
+  const password = req.body?.password
+  if (typeof password !== 'string' || password.length === 0) {
+    return res.status(400).json({ error: 'Admin password is required' })
+  }
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    return res.status(400).json({ error: 'Invalid student ID' })
+  }
+
+  try {
+    const admin = await Admin.findById(req.admin.id)
+    if (!admin || !admin.active || admin.role !== 'Administrator' || req.admin.role !== admin.role) {
+      return res.status(403).json({ error: 'Administrator access required' })
+    }
+    if (!await bcrypt.compare(password, admin.passwordHash)) {
+      return res.status(403).json({ error: 'Admin password is incorrect' })
+    }
+
+    const deletedStudent = await Student.findByIdAndDelete(req.params.id)
+    if (!deletedStudent) return res.status(404).json({ error: 'Student not found' })
+    res.json({ ok: true })
+  } catch (error) {
+    console.error(`Student deletion failed: ${error.name || 'Error'}`)
+    res.status(500).json({ error: 'Unable to delete student at this time' })
+  }
+})
+
 app.route('/api/enrollments').get(async (req, res) => res.json(await populateEnrollment(Enrollment.find(req.query.student ? { student: req.query.student } : {})).sort({ createdAt: -1 }))).post(async (req, res) => {
   const batch = await Batch.findById(req.body.batch)
   if (!batch) return res.status(400).json({ error: 'Batch required' })
