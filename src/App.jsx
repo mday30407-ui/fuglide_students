@@ -694,7 +694,8 @@ function CertificateEditor() {
         ...cert.data,
         body:cert.data.body||DEFAULT_CERTIFICATE_BODY,
         studentDegree:cert.data.studentDegree||cert.student?.degree||'',
-        studentCollege:cert.data.studentCollege||cert.student?.college||''
+        studentCollege:cert.data.studentCollege||cert.student?.college||'',
+        signatoryName:String(cert.data.signatoryName||'').trim()||String(defaultTemplate.fields.signatoryName||'').trim()||'Authorized signatory'
       })
       setTemplate(defaultTemplate);setError('')
     } catch(e){setError(e.message)}
@@ -711,14 +712,19 @@ function CertificateEditor() {
   }
   const generate=async()=>{
     setError('');setMessage('')
+    const generationData={
+      ...data,
+      signatoryName:String(data.signatoryName||'').trim()||String(template?.fields?.signatoryName||'').trim()||'Authorized signatory'
+    }
     const required=['companyName','certificateTitle','certificateNumber','studentName','courseName','internshipStartDate','internshipEndDate','certificateIssueDate','signatoryName']
-    const missing=required.filter(key=>!String(data[key]||'').trim())
+    const missing=required.filter(key=>!String(generationData[key]||'').trim())
     if(missing.length){setError(`Complete required fields: ${missing.join(', ')}`);return}
     const hasGeneratedHistory=certificate.history?.some(item=>item.pdfUrl)
     if(hasGeneratedHistory&&!window.confirm('A PDF version already exists. Generate a new version? Previous versions will be preserved.'))return
+    setData(generationData)
     setBusy(true)
     try{
-      const saved=await api(`/certificates/${certificate._id}`,{method:'PUT',body:JSON.stringify({data,templateVersion:certificate.templateVersion})})
+      const saved=await api(`/certificates/${certificate._id}`,{method:'PUT',body:JSON.stringify({data:generationData,templateVersion:certificate.templateVersion})})
       setCertificate(saved);setData(saved.data)
       const pdf=await createCertificatePdf(saved.data)
       const pdfBase64=pdf.output('datauristring').split(',')[1]
