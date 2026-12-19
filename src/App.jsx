@@ -9,7 +9,7 @@ import {
 } from 'lucide-react'
 import './App.css'
 
-const API = (import.meta.env.VITE_API_URL || '/api').replace(/\/$/, '')
+const API = (import.meta.env.DEV ? '/api' : import.meta.env.VITE_API_URL || '/api').replace(/\/$/, '')
 const empty = (value) => value ?? '—'
 const CERTIFICATE_COMPANY_SUBTITLE = 'INNOVATION INTELLIGENCE NETWORK'
 const CERTIFICATE_COMPANY_ADDRESS = 'RMV Complex, Palani Road, Dindigul, Tamil Nadu – 624001'
