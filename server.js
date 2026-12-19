@@ -123,10 +123,16 @@ const CertificateTemplate = mongoose.model('CertificateTemplate', new mongoose.S
 const DEFAULT_CERTIFICATE_TEMPLATE = {
   companyName: 'FU-GLIDE Innovation Intelligence Network',
   certificateTitle: 'INTERNSHIP CERTIFICATE',
-  body: '',
+  body: `This is to certify that {{studentName}}{{studentDetailsPhrase}} has successfully completed their internship in {{courseName}} at FU-GLIDE – Innovation Intelligence Network from {{internshipStartDate}} to {{internshipEndDate}}.
+
+During the internship, they studied the organization's structure, management practices, departmental functions and work processes as part of their organizational study.
+
+During this period they were sincere and punctual, and showed a keen interest in learning. Their conduct and character were good.
+
+We wish them every success in their future endeavours.`,
   signatoryName: '',
   signatoryDesignation: '',
-  textAlignment: 'center',
+  textAlignment: 'left',
   fontSize: 12
 }
 mongoose.model('Settings', new mongoose.Schema({
@@ -139,6 +145,19 @@ const auth = (req, res, next) => {
   if (!token) return res.status(401).json({ error: 'Authentication required' })
   try { req.admin = jwt.verify(token, process.env.JWT_SECRET); next() }
   catch { res.status(401).json({ error: 'Invalid or expired session' }) }
+}
+const verifyAdminPassword = async (req, password) => {
+  if (typeof password !== 'string' || password.length === 0) {
+    return { status: 400, error: 'Admin password is required' }
+  }
+  const admin = await Admin.findById(req.admin.id)
+  if (!admin || !admin.active || admin.role !== 'Administrator' || req.admin.role !== admin.role) {
+    return { status: 403, error: 'Administrator access required' }
+  }
+  if (!await bcrypt.compare(password, admin.passwordHash)) {
+    return { status: 403, error: 'Admin password is incorrect' }
+  }
+  return null
 }
 const nextId = async (Model, field, prefix) => {
   const count = await Model.countDocuments()
@@ -208,8 +227,11 @@ const certificateNumber = async () => {
 }
 const certificateDataFor = (enrollment, templateFields, number) => ({
   ...templateFields,
+  body: templateFields.body || DEFAULT_CERTIFICATE_TEMPLATE.body,
   certificateNumber: number,
   studentName: enrollment.student.fullName || '',
+  studentDegree: enrollment.student.degree || '',
+  studentCollege: enrollment.student.college || '',
   courseName: enrollment.course.name || '',
   internshipStartDate: enrollment.startDate || '',
   internshipEndDate: enrollment.actualCompletionDate || '',
@@ -337,7 +359,40 @@ app.route('/api/courses').get(async (_req, res) => res.json(await Course.find().
   }
   catch (error) { res.status(400).json({ error: error.message }) }
 })
-app.route('/api/courses/:id').get(async (req, res) => res.json(await Course.findById(req.params.id))).put(async (req, res) => res.json(await Course.findByIdAndUpdate(req.params.id, req.body, { new: true, runValidators: true }))).delete(async (req, res) => res.status(400).json({ error: 'Courses with historical records must be archived, not deleted' }))
+app.route('/api/courses/:id')
+  .get(async (req, res) => res.json(await Course.findById(req.params.id)))
+  .put(async (req, res) => res.json(await Course.findByIdAndUpdate(req.params.id, req.body, { new: true, runValidators: true })))
+  .delete(async (req, res) => {
+    try {
+      const passwordError = await verifyAdminPassword(req, req.body?.password)
+      if (passwordError) return res.status(passwordError.status).json({ error: passwordError.error })
+      if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ error: 'Invalid course ID' })
+
+      const course = await Course.findById(req.params.id)
+      if (!course) return res.status(404).json({ error: 'Course not found' })
+
+      const [batchCount, enrollmentCount, certificateCount] = await Promise.all([
+        Batch.countDocuments({ course: course._id }),
+        Enrollment.countDocuments({ course: course._id }),
+        Certificate.countDocuments({ course: course._id })
+      ])
+      const linkedRecords = []
+      if (batchCount) linkedRecords.push(`${batchCount} batch${batchCount === 1 ? '' : 'es'}`)
+      if (enrollmentCount) linkedRecords.push(`${enrollmentCount} enrollment${enrollmentCount === 1 ? '' : 's'}`)
+      if (certificateCount) linkedRecords.push(`${certificateCount} certificate${certificateCount === 1 ? '' : 's'}`)
+      if (linkedRecords.length) {
+        return res.status(409).json({
+          error: `Cannot delete this course because it is linked to ${linkedRecords.join(', ')}. Historical records are preserved.`
+        })
+      }
+
+      await Course.findByIdAndDelete(course._id)
+      res.json({ ok: true })
+    } catch (error) {
+      console.error(`Course deletion failed: ${error.name || 'Error'}`)
+      res.status(500).json({ error: 'Unable to delete course at this time' })
+    }
+  })
 
 app.route('/api/batches').get(async (req, res) => res.json(await Batch.find(req.query.course ? { course: req.query.course } : {}).populate('course').sort({ startDate: 1 }))).post(async (req, res) => {
   if (!await Course.findById(req.body.course)) return res.status(400).json({ error: 'Valid course required' })
@@ -359,7 +414,37 @@ app.route('/api/batches/:id').put(async (req, res) => {
   const batch = await Batch.findByIdAndUpdate(req.params.id, { ...req.body, capacity: Number(req.body.capacity) }, { new: true, runValidators: true }).populate('course')
   if (!batch) return res.status(404).json({ error: 'Batch not found' })
   res.json(batch)
-}).delete(async (req, res) => { await Batch.findByIdAndUpdate(req.params.id, { status: 'Cancelled' }); res.json({ ok: true }) })
+}).delete(async (req, res) => {
+  try {
+    const passwordError = await verifyAdminPassword(req, req.body?.password)
+    if (passwordError) return res.status(passwordError.status).json({ error: passwordError.error })
+    if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ error: 'Invalid batch ID' })
+
+    const batch = await Batch.findById(req.params.id)
+    if (!batch) return res.status(404).json({ error: 'Batch not found' })
+
+    const [enrollmentCount, attendanceCount, certificateCount] = await Promise.all([
+      Enrollment.countDocuments({ batch: batch._id }),
+      Attendance.countDocuments({ batch: batch._id }),
+      Certificate.countDocuments({ batch: batch._id })
+    ])
+    const linkedRecords = []
+    if (enrollmentCount) linkedRecords.push(`${enrollmentCount} enrollment${enrollmentCount === 1 ? '' : 's'}`)
+    if (attendanceCount) linkedRecords.push(`${attendanceCount} attendance record${attendanceCount === 1 ? '' : 's'}`)
+    if (certificateCount) linkedRecords.push(`${certificateCount} certificate${certificateCount === 1 ? '' : 's'}`)
+    if (linkedRecords.length) {
+      return res.status(409).json({
+        error: `Cannot delete this batch because it is linked to ${linkedRecords.join(', ')}. Historical records are preserved.`
+      })
+    }
+
+    await Batch.findByIdAndDelete(batch._id)
+    res.json({ ok: true })
+  } catch (error) {
+    console.error(`Batch deletion failed: ${error.name || 'Error'}`)
+    res.status(500).json({ error: 'Unable to delete batch at this time' })
+  }
+})
 
 app.route('/api/students').get(async (req, res) => {
   const query = {}
@@ -389,22 +474,13 @@ app.route('/api/students/:id').get(async (req, res) => {
 }).put(async (req, res) => res.json(await Student.findByIdAndUpdate(req.params.id, req.body, { new: true, runValidators: true })))
 
 app.delete('/api/students/:id', async (req, res) => {
-  const password = req.body?.password
-  if (typeof password !== 'string' || password.length === 0) {
-    return res.status(400).json({ error: 'Admin password is required' })
-  }
   if (!mongoose.isValidObjectId(req.params.id)) {
     return res.status(400).json({ error: 'Invalid student ID' })
   }
 
   try {
-    const admin = await Admin.findById(req.admin.id)
-    if (!admin || !admin.active || admin.role !== 'Administrator' || req.admin.role !== admin.role) {
-      return res.status(403).json({ error: 'Administrator access required' })
-    }
-    if (!await bcrypt.compare(password, admin.passwordHash)) {
-      return res.status(403).json({ error: 'Admin password is incorrect' })
-    }
+    const passwordError = await verifyAdminPassword(req, req.body?.password)
+    if (passwordError) return res.status(passwordError.status).json({ error: passwordError.error })
 
     const deletedStudent = await Student.findByIdAndDelete(req.params.id)
     if (!deletedStudent) return res.status(404).json({ error: 'Student not found' })

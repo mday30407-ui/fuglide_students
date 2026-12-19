@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { BrowserRouter, NavLink, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom'
+import brandLogo from './assets/logo.jpeg'
+import certificateTemplateBackground from './assets/certificate-template-background.png'
 import {
   LayoutDashboard, Users, GraduationCap, CalendarDays, ClipboardCheck, TrendingUp,
   Award, Settings as SettingsIcon, LogOut, Menu, Search, Plus, ChevronRight, X,
@@ -9,6 +11,45 @@ import './App.css'
 
 const API = (import.meta.env.VITE_API_URL || '/api').replace(/\/$/, '')
 const empty = (value) => value ?? '—'
+const CERTIFICATE_COMPANY_SUBTITLE = 'INNOVATION INTELLIGENCE NETWORK'
+const CERTIFICATE_COMPANY_ADDRESS = 'RMV Complex, Palani Road, Dindigul, Tamil Nadu – 624001'
+const CERTIFICATE_COMPANY_CONTACT = 'Phone: 7550065583 · Email: fuglideiin@gmail.com'
+const CERTIFICATE_COMPANY_WEBSITE = 'www.fuglide.com'
+const certificateDateText = value => {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value || ''))
+  return match ? `${match[3]}-${match[2]}-${match[1]}` : String(value || '')
+}
+const DEFAULT_CERTIFICATE_BODY = `This is to certify that {{studentName}}{{studentDetailsPhrase}} has successfully completed their internship in {{courseName}} at FU-GLIDE – Innovation Intelligence Network from {{internshipStartDate}} to {{internshipEndDate}}.
+
+During the internship, they studied the organization's structure, management practices, departmental functions and work processes as part of their organizational study.
+
+During this period they were sincere and punctual, and showed a keen interest in learning. Their conduct and character were good.
+
+We wish them every success in their future endeavours.`
+const certificateBodyFor = data => String(data.body || DEFAULT_CERTIFICATE_BODY).replace(/\{\{(\w+)\}\}/g, (_match, key) => {
+  if (key === 'studentDetailsPhrase') {
+    const details = [data.studentDegree, data.studentCollege].filter(Boolean).join(', ')
+    return details ? `, a student of ${details},` : ''
+  }
+  if (key === 'internshipStartDate' || key === 'internshipEndDate') return certificateDateText(data[key])
+  return String(data[key] || '')
+})
+const certificateBodyParts = data => {
+  const details = [data.studentDegree, data.studentCollege].filter(Boolean).join(', ')
+  const template = String(data.body || DEFAULT_CERTIFICATE_BODY)
+    .replace('{{studentDetailsPhrase}}', details ? ', a student of {{studentDegree}}, {{studentCollege}},' : '')
+  return template.split(/(\{\{\w+\}\})/g).map((part, index) => {
+    const token = /^\{\{(\w+)\}\}$/.exec(part)
+    if (!token) return part
+    const key = token[1]
+    const value = key === 'internshipStartDate' || key === 'internshipEndDate'
+      ? certificateDateText(data[key])
+      : String(data[key] || '')
+    return ['studentName', 'studentDegree', 'studentCollege', 'courseName', 'internshipStartDate', 'internshipEndDate'].includes(key)
+      ? <strong key={`${key}-${index}`}>{value}</strong>
+      : value
+  })
+}
 const certificatePdfUrl = (certificate) =>
   certificate?.history?.find(item => item.version === certificate.currentVersion)?.pdfUrl || certificate?.pdfUrl
 
@@ -64,7 +105,7 @@ function Login() {
   return (
     <main className="login-shell">
       <section className="login-brand">
-        <div className="brand-mark large"><span>FG</span></div>
+        <img className="login-brand-logo" src={brandLogo} alt="FU-GLIDE Innovation Intelligence Network" />
         <p>ADMINISTRATION</p>
       </section>
       <section className="login-card">
@@ -87,6 +128,36 @@ function Modal({ title, onClose, children }) {
   return <div className="modal-backdrop"><div className="modal"><div className="modal-header"><h2>{title}</h2><button className="icon-button" onClick={onClose}><X size={18} /></button></div>{children}</div></div>
 }
 
+function PasswordDeleteModal({ title, name, idLabel, itemId, error, busy, onClose, onConfirm }) {
+  const [password, setPassword] = useState('')
+  const requestInProgress = useRef(false)
+  const submit = async event => {
+    event.preventDefault()
+    if (!password || busy || requestInProgress.current) return
+    requestInProgress.current = true
+    try {
+      const deleted = await onConfirm(password)
+      if (!deleted) setPassword('')
+    } finally {
+      requestInProgress.current = false
+    }
+  }
+  const close = () => {
+    if (!requestInProgress.current && !busy) onClose()
+  }
+  return <Modal title={title} onClose={close}>
+    <form className="form-grid" onSubmit={submit}>
+      <p>Delete <strong>{name}</strong> ({idLabel}: <strong>{itemId}</strong>)? Deletion is blocked if related or historical records exist.</p>
+      {error && <div className="alert error" role="alert">{error}</div>}
+      <label>Re-enter your admin login password<input type="password" required value={password} autoComplete="off" onChange={event => setPassword(event.target.value)} /></label>
+      <div className="form-actions">
+        <button type="button" className="button secondary" disabled={busy} onClick={close}>Cancel</button>
+        <button className="button danger" disabled={busy || !password}>{busy ? 'Deleting…' : 'Confirm Delete'}</button>
+      </div>
+    </form>
+  </Modal>
+}
+
 function Layout() {
   const [open, setOpen] = useState(false)
   const navigate = useNavigate()
@@ -101,7 +172,7 @@ function Layout() {
   ]
   return <div className={`app-shell ${open ? 'nav-open' : ''}`}>
     <aside className="sidebar">
-      <div className="sidebar-brand"><div className="brand-mark"><span>FG</span></div><div><strong>FU-GLIDE</strong><small>Innovation Network</small></div></div>
+      <div className="sidebar-brand"><img className="sidebar-brand-logo" src={brandLogo} alt="FU-GLIDE" /><div><strong>FU-GLIDE</strong><small>Innovation Network</small></div></div>
       <nav>{sections.map(section => <div className="nav-section" key={section.label}><span>{section.label}</span>{section.items.map(([path, label, Icon]) => <NavLink key={path} to={path} end={path === '/admin'} onClick={() => setOpen(false)}><Icon size={18} /><b>{label}</b></NavLink>)}</div>)}</nav>
       <button className="logout" onClick={logout}><LogOut size={18} />Sign out</button>
     </aside>
@@ -167,21 +238,49 @@ function Courses() {
   const [courses, setCourses] = useState([])
   const [modal, setModal] = useState(false)
   const [form, setForm] = useState({ name: '', category: '', description: '', duration: '', totalHours: '', mode: 'Online', fee: '', syllabus: '', status: 'Active' })
+  const [deleteTarget, setDeleteTarget] = useState(null), [deleteError, setDeleteError] = useState('')
+  const [deleteBusy, setDeleteBusy] = useState(false), [notice, setNotice] = useState('')
+  const deleteInFlight = useRef(false)
   const load = () => api('/courses').then(setCourses)
   useEffect(() => { load() }, [])
   const submit = async e => { e.preventDefault(); await api('/courses', { method: 'POST', body: JSON.stringify({ ...form, totalHours: Number(form.totalHours), fee: Number(form.fee) }) }); setModal(false); setForm({ name: '', category: '', description: '', duration: '', totalHours: '', mode: 'Online', fee: '', syllabus: '', status: 'Active' }); load() }
   const toggle = async c => { await api(`/courses/${c._id}`, { method: 'PUT', body: JSON.stringify({ status: c.status === 'Active' ? 'Inactive' : 'Active' }) }); load() }
+  const openDelete = course => { setDeleteTarget(course); setDeleteError(''); setNotice('') }
+  const confirmDelete = async password => {
+    if (!deleteTarget || deleteInFlight.current) return false
+    deleteInFlight.current = true
+    setDeleteBusy(true)
+    setDeleteError('')
+    try {
+      await api(`/courses/${deleteTarget._id}`, { method: 'DELETE', body: JSON.stringify({ password }) })
+      setCourses(current => current.filter(course => course._id !== deleteTarget._id))
+      setNotice(`${deleteTarget.name} (${deleteTarget.courseId}) was deleted successfully.`)
+      setDeleteTarget(null)
+      return true
+    } catch (error) {
+      setDeleteError(error.message)
+      return false
+    } finally {
+      deleteInFlight.current = false
+      setDeleteBusy(false)
+    }
+  }
   return <>
     <PageHeader title="Courses" description="Create and manage training programs" action={<button className="button primary" onClick={() => setModal(true)}><Plus size={17} />Add course</button>} />
-    <div className="card-grid">{courses.map(c => <article className="course-card" key={c._id}><div className="course-card-top"><span className={`status ${c.status.toLowerCase()}`}>{c.status}</span><span className="course-id">{c.courseId}</span></div><h2>{c.name}</h2><p>{c.description || 'No description provided.'}</p><div className="course-meta"><span>{c.category || 'General'}</span><span>{c.duration || 'Flexible'}</span><span>{c.mode}</span></div><div className="card-actions"><button className="button secondary" onClick={() => toggle(c)}>{c.status === 'Active' ? 'Deactivate' : 'Activate'}</button></div></article>)}</div>
+    {notice && <div className="alert" role="status">{notice}</div>}
+    <div className="card-grid">{courses.map(c => <article className="course-card" key={c._id}><div className="course-card-top"><span className={`status ${c.status.toLowerCase()}`}>{c.status}</span><span className="course-id">{c.courseId}</span></div><h2>{c.name}</h2><p>{c.description || 'No description provided.'}</p><div className="course-meta"><span>{c.category || 'General'}</span><span>{c.duration || 'Flexible'}</span><span>{c.mode}</span></div><div className="card-actions"><button className="button secondary" disabled={deleteBusy} onClick={() => toggle(c)}>{c.status === 'Active' ? 'Deactivate' : 'Activate'}</button><button className="button danger" disabled={deleteBusy} onClick={() => openDelete(c)}><Trash2 size={14}/>Delete</button></div></article>)}</div>
     {!courses.length && <div className="empty panel">No courses have been created.</div>}
     {modal && <Modal title="Add new course" onClose={() => setModal(false)}><form onSubmit={submit} className="form-grid two"><label>Course name<input required value={form.name} onChange={e => setForm({...form,name:e.target.value})}/></label><label>Category<input value={form.category} onChange={e => setForm({...form,category:e.target.value})}/></label><label>Duration<input value={form.duration} onChange={e => setForm({...form,duration:e.target.value})} placeholder="e.g. 4 weeks"/></label><label>Total hours<input type="number" value={form.totalHours} onChange={e => setForm({...form,totalHours:e.target.value})}/></label><label>Mode<select value={form.mode} onChange={e => setForm({...form,mode:e.target.value})}><option>Online</option><option>Offline</option><option>Hybrid</option></select></label><label>Fee (optional)<input type="number" value={form.fee} onChange={e => setForm({...form,fee:e.target.value})}/></label><label className="span-2">Description<textarea value={form.description} onChange={e => setForm({...form,description:e.target.value})}/></label><label className="span-2">Syllabus<textarea value={form.syllabus} onChange={e => setForm({...form,syllabus:e.target.value})}/></label><div className="form-actions span-2"><button type="button" className="button secondary" onClick={() => setModal(false)}>Cancel</button><button className="button primary">Create course</button></div></form></Modal>}
+    {deleteTarget && <PasswordDeleteModal title="Confirm Course Deletion" name={deleteTarget.name} idLabel="Course ID" itemId={deleteTarget.courseId} error={deleteError} busy={deleteBusy} onClose={() => setDeleteTarget(null)} onConfirm={confirmDelete} />}
   </>
 }
 
 function Batches() {
   const [batches,setBatches]=useState([]), [courses,setCourses]=useState([]), [modal,setModal]=useState(false), [editingId,setEditingId]=useState('')
   const [error,setError]=useState('')
+  const [deleteTarget,setDeleteTarget]=useState(null), [deleteError,setDeleteError]=useState('')
+  const [deleteBusy,setDeleteBusy]=useState(false), [notice,setNotice]=useState('')
+  const deleteInFlight=useRef(false)
   const [form,setForm]=useState({ course:'',name:'',startDate:'',endDate:'',days:['Monday','Tuesday','Wednesday','Thursday','Friday'],startTime:'09:00',endTime:'10:30',instructor:'',capacity:30,status:'Upcoming',timezone:'Asia/Kolkata'})
   const load=()=>Promise.all([api('/batches'),api('/courses')]).then(([b,c])=>{setBatches(b);setCourses(c)})
   useEffect(() => { load() }, [])
@@ -206,9 +305,23 @@ function Batches() {
       setModal(false);setEditingId('');load()
     }catch(err){setError(err.message)}
   }
+  const openDelete=b=>{setDeleteTarget(b);setDeleteError('');setNotice('')}
+  const confirmDelete=async password=>{
+    if(!deleteTarget||deleteInFlight.current)return false
+    deleteInFlight.current=true;setDeleteBusy(true);setDeleteError('')
+    try{
+      await api(`/batches/${deleteTarget._id}`,{method:'DELETE',body:JSON.stringify({password})})
+      setBatches(current=>current.filter(batch=>batch._id!==deleteTarget._id))
+      setNotice(`${deleteTarget.name} (${deleteTarget.batchId}) was deleted successfully.`)
+      setDeleteTarget(null)
+      return true
+    }catch(err){setDeleteError(err.message);return false}
+    finally{deleteInFlight.current=false;setDeleteBusy(false)}
+  }
   return <>
     <PageHeader title="Batches" description="Manage course schedules and capacity" action={<button className="button primary" onClick={openCreate}><Plus size={17}/>Create batch</button>} />
-    <div className="panel table-wrap"><table><thead><tr><th>Batch</th><th>Course</th><th>Schedule</th><th>Timing</th><th>Instructor</th><th>Status</th><th>Actions</th></tr></thead><tbody>{batches.map(b=><tr key={b._id}><td><strong>{b.name}</strong><small className="cell-id">{b.batchId}</small></td><td>{b.course?.name}</td><td>{b.startDate} – {b.endDate}<small className="cell-id">{b.days?.join(', ')}</small></td><td>{b.startTime}–{b.endTime}</td><td>{b.instructor || '—'}</td><td><span className={`status ${b.status.toLowerCase()}`}>{b.status}</span></td><td><button className="certificate-action" onClick={()=>openEdit(b)}><Pencil size={14}/>Edit</button></td></tr>)}</tbody></table></div>
+    {notice&&<div className="alert" role="status">{notice}</div>}
+    <div className="panel table-wrap"><table><thead><tr><th>Batch</th><th>Course</th><th>Schedule</th><th>Timing</th><th>Instructor</th><th>Status</th><th>Actions</th></tr></thead><tbody>{batches.map(b=><tr key={b._id}><td><strong>{b.name}</strong><small className="cell-id">{b.batchId}</small></td><td>{b.course?.name}</td><td>{b.startDate} – {b.endDate}<small className="cell-id">{b.days?.join(', ')}</small></td><td>{b.startTime}–{b.endTime}</td><td>{b.instructor || '—'}</td><td><span className={`status ${b.status.toLowerCase()}`}>{b.status}</span></td><td><div className="row-actions"><button className="certificate-action" disabled={deleteBusy} onClick={()=>openEdit(b)}><Pencil size={14}/>Edit</button><button className="button danger" disabled={deleteBusy} onClick={()=>openDelete(b)}><Trash2 size={14}/>Delete</button></div></td></tr>)}</tbody></table></div>
     {modal&&<Modal title={editingId?'Edit batch':'Create batch'} onClose={()=>{setModal(false);setEditingId('')}}><form onSubmit={submit} className="form-grid two">
       {error&&<div className="alert error span-2">{error}</div>}
       <label>Course<select required value={form.course} onChange={e=>setForm({...form,course:e.target.value})}><option value="">Select course</option>{courses.map(c=><option key={c._id} value={c._id}>{c.name}</option>)}</select></label>
@@ -223,6 +336,7 @@ function Batches() {
       <label>Class days<input value={form.days.join(', ')} onChange={e=>setForm({...form,days:e.target.value.split(',').map(x=>x.trim()).filter(Boolean)})}/></label>
       <div className="form-actions span-2"><button type="button" className="button secondary" onClick={()=>{setModal(false);setEditingId('')}}>Cancel</button><button className="button primary">{editingId?'Save changes':'Create batch'}</button></div>
     </form></Modal>}
+    {deleteTarget&&<PasswordDeleteModal title="Confirm Batch Deletion" name={deleteTarget.name} idLabel="Batch ID" itemId={deleteTarget.batchId} error={deleteError} busy={deleteBusy} onClose={()=>setDeleteTarget(null)} onConfirm={confirmDelete}/>}
   </>
 }
 
@@ -482,54 +596,86 @@ async function downloadPdf(url, filename) {
 
 async function createCertificatePdf(data) {
   const { jsPDF } = await import('jspdf')
-  const pdf=new jsPDF({orientation:'landscape',unit:'mm',format:'a4',compress:true})
-  const width=297,height=210,align=data.textAlignment||'center'
-  pdf.setFillColor(255,255,255);pdf.rect(0,0,width,height,'F')
-  pdf.setDrawColor(101,51,166);pdf.setLineWidth(1.1);pdf.rect(8,8,width-16,height-16)
-  pdf.setDrawColor(212,167,44);pdf.setLineWidth(.45);pdf.rect(11,11,width-22,height-22)
-  pdf.setFillColor(101,51,166);pdf.rect(11,11,5,4,'F');pdf.rect(width-16,height-15,5,4,'F')
-  const x=align==='left'?34:align==='right'?width-34:width/2
-  const textOptions={align}
-  const draw=(text,y,size,color=[38,35,45],font='normal',maxWidth=220,maxLines=2)=>{
-    if(!text)return y
-    pdf.setFont('helvetica',font);pdf.setFontSize(size);pdf.setTextColor(...color)
-    let lines=pdf.splitTextToSize(String(text),maxWidth)
-    if(lines.length>maxLines){
-      lines=lines.slice(0,maxLines)
-      lines[maxLines-1]=`${lines[maxLines-1].slice(0,Math.max(1,lines[maxLines-1].length-3))}...`
-    }
-    pdf.text(lines,x,y,textOptions)
-    return y+lines.length*(size*.42)+2
+  const pdf=new jsPDF({orientation:'portrait',unit:'mm',format:'a4',compress:true})
+  const templateResponse=await fetch(certificateTemplateBackground)
+  if(!templateResponse.ok)throw new Error('Unable to load the FU-GLIDE certificate template')
+  const templateImage=new Uint8Array(await templateResponse.arrayBuffer())
+  pdf.addImage(templateImage,'PNG',0,0,210,297,undefined,'FAST')
+  const purple=[80,33,117],gold=[181,145,54],ink=[42,38,47],muted=[100,93,108]
+  const right=194,center=105,left=19
+  const text=(value,x,y,size,color=ink,font='normal',options={})=>{
+    if(!value)return
+    pdf.setFont('times',font);pdf.setFontSize(size);pdf.setTextColor(...color)
+    pdf.text(String(value),x,y,options)
   }
-  let y=37
-  y=draw(data.companyName,y,18,[101,51,166],'bold',230)+4
-  pdf.setDrawColor(212,167,44);pdf.setLineWidth(.7);pdf.line(width/2-27,y,width/2+27,y);y+=13
-  y=draw(data.certificateTitle,y,22,[101,51,166],'bold',235)+5
-  y=draw(`Certificate No. ${data.certificateNumber}`,y,10,[119,113,129],'normal',235)+8
-  y=draw(data.studentName,y,Math.max(20,Math.min(32,Number(data.fontSize||12)+14)),[38,35,45],'bold',235)+8
-  y=draw(data.body,y,Number(data.fontSize||12),[70,66,77],'normal',220,4)+5
-  y=draw(data.courseName,y,Math.max(14,Number(data.fontSize||12)+2),[101,51,166],'bold',225)+7
-  y=draw(`Internship dates: ${data.internshipStartDate} to ${data.internshipEndDate}`,y,11,[70,66,77],'normal',230)+4
-  draw(`Issue date: ${data.certificateIssueDate}`,y,10,[119,113,129],'normal',220)
-  pdf.setDrawColor(157,143,173);pdf.setLineWidth(.35);pdf.line(width/2-28,height-30,width/2+28,height-30)
-  draw(data.signatoryName,height-30,11,[38,35,45],'bold',150)
-  draw(data.signatoryDesignation,height-24,9,[119,113,129],'normal',150)
+  const shortCompanyName=String(data.companyName||'FU-GLIDE').replace(/\s*[–-]\s*Innovation Intelligence Network$/i,'').replace(/\s+Innovation Intelligence Network$/i,'')
+  text(shortCompanyName,right,17,18,purple,'bold',{align:'right',maxWidth:105})
+  text(CERTIFICATE_COMPANY_SUBTITLE, right, 25, 7.4, gold, 'normal', {align:'right',maxWidth:108})
+  text(CERTIFICATE_COMPANY_ADDRESS, right, 31, 7.2, muted, 'normal', {align:'right',maxWidth:108})
+  text(CERTIFICATE_COMPANY_CONTACT, right, 36, 7.2, muted, 'normal', {align:'right',maxWidth:108})
+  text(CERTIFICATE_COMPANY_WEBSITE, right, 41, 7.2, muted, 'normal', {align:'right'})
+
+  pdf.setFont('times','bold');pdf.setFontSize(9.5);pdf.setTextColor(...ink);pdf.text('Ref. No:',left,59)
+  text(data.certificateNumber||'Certificate number',32,59,9.5)
+  pdf.setFont('times','bold');pdf.setFontSize(9.5);pdf.setTextColor(...ink);pdf.text('Date:',151,59)
+  const issueDate=data.certificateIssueDate?new Date(`${data.certificateIssueDate}T00:00:00`).toLocaleDateString('en-IN',{day:'2-digit',month:'long',year:'numeric'}):'Issue date'
+  text(issueDate,right,59,9.5,ink,'normal',{align:'right'})
+
+  pdf.setFont('times','bold');pdf.setFontSize(18);pdf.setTextColor(...purple)
+  pdf.text(data.certificateTitle||'INTERNSHIP CERTIFICATE',center,81,{align:'center',maxWidth:175})
+  pdf.setDrawColor(...gold);pdf.setLineWidth(.45);pdf.line(50,84,160,84)
+  pdf.setFont('times','bold');pdf.setFontSize(10);pdf.setTextColor(...ink)
+  pdf.text('T O   W H O M   I T   M A Y   C O N C E R N',center,96,{align:'center'})
+
+  const body=certificateBodyFor(data)
+  const paragraphs=body.split(/\n\s*\n/).filter(Boolean)
+  const bodyTop=108,bodyBottom=225,bodyWidth=172
+  let fontSize=Math.max(9,Math.min(14,Number(data.fontSize)||12))
+  const measureBody=size=>{
+    pdf.setFont('times','normal');pdf.setFontSize(size)
+    const lines=paragraphs.map(paragraph=>pdf.splitTextToSize(paragraph,bodyWidth))
+    const height=lines.reduce((total,paragraphLines)=>total+paragraphLines.length*size*.48+3,0)
+    return {lines,height}
+  }
+  let measured=measureBody(fontSize)
+  while(measured.height>bodyBottom-bodyTop&&fontSize>8.5){
+    fontSize=Math.max(8.5,fontSize-.5)
+    measured=measureBody(fontSize)
+  }
+  const bodyLines=measured.lines
+  pdf.setFont('times','normal');pdf.setFontSize(fontSize);pdf.setTextColor(...ink)
+  let y=bodyTop
+  for(const lines of bodyLines){
+    for(const line of lines){pdf.text(line,left,y);y+=fontSize*.48}
+    y+=3
+  }
+
+  text(`For ${data.companyName||'FU-GLIDE Innovation Intelligence Network'}`,left,236,10,ink,'bold',{maxWidth:125})
+  pdf.setDrawColor(80,73,87);pdf.setLineWidth(.3);pdf.line(left,263,93,263)
+  text(data.signatoryName||'Authorized signatory',left,272,9.5,ink,'bold')
+  text(data.signatoryDesignation||'Designation',left,278,9,muted)
   return pdf
 }
 
 function CertificatePreview({data}) {
-  return <div className="certificate-paper" data-align={data.textAlignment||'center'}>
+  const body=certificateBodyParts(data)
+  const shortCompanyName=String(data.companyName||'FU-GLIDE').replace(/\s*[–-]\s*Innovation Intelligence Network$/i,'').replace(/\s+Innovation Intelligence Network$/i,'')
+  const issueDate=data.certificateIssueDate?new Date(`${data.certificateIssueDate}T00:00:00`).toLocaleDateString('en-IN',{day:'2-digit',month:'long',year:'numeric'}):'Issue date'
+  return <div className="certificate-paper" style={{backgroundImage:`url("${certificateTemplateBackground}")`}}>
     <div className="certificate-paper-inner">
-      <div className="certificate-company">{data.companyName||'Company name'}</div>
-      <div className="certificate-rule"></div>
-      <div className="certificate-title">{data.certificateTitle||'Certificate title'}</div>
-      <div className="certificate-number">Certificate No. {data.certificateNumber||'—'}</div>
-      <div className="certificate-student" style={{fontSize:`${Math.max(22,Math.min(38,Number(data.fontSize||12)+16))}px`}}>{data.studentName||'Student full name'}</div>
-      {data.body&&<div className="certificate-body" style={{fontSize:`${data.fontSize||12}px`}}>{data.body}</div>}
-      <div className="certificate-course">{data.courseName||'Course / Internship title'}</div>
-      <div className="certificate-dates">Internship dates: {data.internshipStartDate||'—'} to {data.internshipEndDate||'—'}</div>
-      <div className="certificate-issue">Issue date: {data.certificateIssueDate||'—'}</div>
-      <div className="certificate-signature"><strong>{data.signatoryName||'Authorized signatory'}</strong><span>{data.signatoryDesignation||'Designation'}</span></div>
+      <header className="certificate-template-header">
+        <strong>{shortCompanyName}</strong>
+        <span>{CERTIFICATE_COMPANY_SUBTITLE}</span>
+        <small>{CERTIFICATE_COMPANY_ADDRESS}</small>
+        <small>{CERTIFICATE_COMPANY_CONTACT}</small>
+        <small>{CERTIFICATE_COMPANY_WEBSITE}</small>
+      </header>
+      <div className="certificate-template-reference"><span><strong>Ref. No:</strong> {data.certificateNumber||'Certificate number'}</span><span><strong>Date:</strong> {issueDate}</span></div>
+      <h2 className="certificate-template-title">{data.certificateTitle||'INTERNSHIP CERTIFICATE'}</h2>
+      <div className="certificate-template-salutation">TO WHOM IT MAY CONCERN</div>
+      <div className="certificate-template-body" style={{fontSize:`${Math.max(9,Math.min(14,Number(data.fontSize)||12))}px`,textAlign:data.textAlignment||'left'}}>{body}</div>
+      <div className="certificate-template-signatory-org">For {data.companyName||'FU-GLIDE Innovation Intelligence Network'}</div>
+      <div className="certificate-template-signature"><strong>{data.signatoryName||'Authorized signatory'}</strong><span>{data.signatoryDesignation||'Designation'}</span></div>
     </div>
   </div>
 }
@@ -543,7 +689,14 @@ function CertificateEditor() {
   const load=async()=>{
     try {
       const [cert,defaultTemplate]=await Promise.all([api(`/completed/${enrollmentId}/certificate`),api('/certificate-templates/default')])
-      setCertificate(cert);setData(cert.data);setTemplate(defaultTemplate);setError('')
+      setCertificate(cert)
+      setData({
+        ...cert.data,
+        body:cert.data.body||DEFAULT_CERTIFICATE_BODY,
+        studentDegree:cert.data.studentDegree||cert.student?.degree||'',
+        studentCollege:cert.data.studentCollege||cert.student?.college||''
+      })
+      setTemplate(defaultTemplate);setError('')
     } catch(e){setError(e.message)}
   }
   useEffect(()=>{load()},[enrollmentId])
@@ -580,7 +733,7 @@ function CertificateEditor() {
   }
   const restore=()=>{
     if(!template)return
-    const keep=['certificateNumber','studentName','courseName','internshipStartDate','internshipEndDate','certificateIssueDate']
+    const keep=['certificateNumber','studentName','studentDegree','studentCollege','courseName','internshipStartDate','internshipEndDate','certificateIssueDate']
     const next={...template.fields}
     keep.forEach(key=>{next[key]=data[key]})
     setData(next);setMessage('Default template styling and text restored. Save to apply.')
@@ -596,7 +749,7 @@ function CertificateEditor() {
       <section className="form-section certificate-editor-controls">
         <h2>Certificate details</h2>
         <div className="form-grid">
-          {[['companyName','Company name'],['certificateTitle','Certificate title'],['certificateNumber','Certificate number'],['studentName','Student name'],['courseName','Course / internship title'],['internshipStartDate','Internship start date','date'],['internshipEndDate','Internship completion date','date'],['certificateIssueDate','Certificate issue date','date'],['body','Certificate body / approved wording','textarea'],['signatoryName','Authorized signatory'],['signatoryDesignation','Designation']].map(([key,label,type])=><label key={key}>{label}{type==='textarea'?<textarea disabled={viewOnly} value={data[key]||''} onChange={e=>change(key,e.target.value)} placeholder="Enter company-approved wording"/>:<input disabled={viewOnly} type={type||'text'} value={data[key]||''} onChange={e=>change(key,e.target.value)}/>}</label>)}
+          {[['companyName','Company name'],['certificateTitle','Certificate title'],['certificateNumber','Certificate number'],['studentName','Student name'],['studentDegree','Student degree'],['studentCollege','Student college'],['courseName','Course / internship title'],['internshipStartDate','Internship start date','date'],['internshipEndDate','Internship completion date','date'],['certificateIssueDate','Certificate issue date','date'],['body','Certificate body / approved wording','textarea'],['signatoryName','Authorized signatory'],['signatoryDesignation','Designation']].map(([key,label,type])=><label key={key}>{label}{type==='textarea'?<textarea disabled={viewOnly} value={data[key]||''} onChange={e=>change(key,e.target.value)} placeholder="Enter company-approved wording"/>:<input disabled={viewOnly} type={type||'text'} value={data[key]||''} onChange={e=>change(key,e.target.value)}/>}</label>)}
           <label>Text alignment<select disabled={viewOnly} value={data.textAlignment||'center'} onChange={e=>change('textAlignment',e.target.value)}><option value="center">Center</option><option value="left">Left</option><option value="right">Right</option></select></label>
           <label>Text size<input disabled={viewOnly} type="number" min="9" max="18" value={data.fontSize||12} onChange={e=>change('fontSize',e.target.value)}/></label>
         </div>
@@ -612,14 +765,14 @@ function CertificateEditor() {
         </div>
         {certificate.history?.length>1&&<div className="certificate-history"><strong>Saved certificate versions</strong>{certificate.history.map(item=><div key={item.version}><span>v{item.version} · {item.status} · template v{item.templateVersion}</span>{item.pdfUrl&&<button className="text-button" onClick={()=>downloadPdf(item.pdfUrl,`${certificate.certificateNumber}-v${item.version}.pdf`)}>Download</button>}</div>)}</div>}
       </section>
-      <section className="certificate-preview-panel" ref={previewRef}><div className="panel-header"><h2>Live A4 landscape preview</h2><span>297 × 210 mm</span></div><CertificatePreview data={data}/></section>
+      <section className="certificate-preview-panel" ref={previewRef}><div className="panel-header"><h2>Live A4 portrait preview</h2><span>210 × 297 mm</span></div><CertificatePreview data={data}/></section>
     </div>
   </>
 }
 
 function CertificateTemplates() {
   const [template,setTemplate]=useState(null),[fields,setFields]=useState(null),[error,setError]=useState(''),[message,setMessage]=useState('')
-  const load=()=>api('/certificate-templates/default').then(item=>{setTemplate(item);setFields(item.fields)}).catch(e=>setError(e.message))
+  const load=()=>api('/certificate-templates/default').then(item=>{setTemplate(item);setFields({...item.fields,body:item.fields.body||DEFAULT_CERTIFICATE_BODY})}).catch(e=>setError(e.message))
   useEffect(()=>{load()},[])
   if(!fields)return <div className="loading">Loading certificate template…</div>
   const save=async event=>{
@@ -645,7 +798,7 @@ function CertificateTemplates() {
         <label>Text alignment<select value={fields.textAlignment||'center'} onChange={e=>setFields({...fields,textAlignment:e.target.value})}><option value="center">Center</option><option value="left">Left</option><option value="right">Right</option></select></label>
         <label>Text size<input type="number" min="9" max="18" value={fields.fontSize||12} onChange={e=>setFields({...fields,fontSize:e.target.value})}/></label>
       </div><div className="form-actions"><button className="button primary"><Save size={15}/>Save new version</button></div></form>
-      <section className="certificate-preview-panel"><div className="panel-header"><h2>Live template preview</h2><span>A4 landscape</span></div><CertificatePreview data={{...fields,certificateNumber:'FGI-YYYY-0001',studentName:'Student full name',courseName:'Course / Internship title',internshipStartDate:'Start date',internshipEndDate:'Completion date',certificateIssueDate:'Issue date'}}/></section>
+      <section className="certificate-preview-panel"><div className="panel-header"><h2>Live template preview</h2><span>A4 portrait</span></div><CertificatePreview data={{...fields,certificateNumber:'FGI-YYYY-0001',studentName:'Student full name',studentDegree:'Degree / program',studentCollege:'College / institution',courseName:'Course / Internship title',internshipStartDate:'Start date',internshipEndDate:'Completion date',certificateIssueDate:'Issue date'}}/></section>
     </div>
   </>
 }
