@@ -577,7 +577,7 @@ app.get('/api/completed/:enrollmentId/certificate', async (req, res) => {
   } catch (error) {
     console.error(`Certificate view failed for enrollment ${req.params.enrollmentId}: ${error.name || 'Error'}: ${error.message || 'Unknown error'}`)
     if (error.status === 409) return res.status(409).json({ error: error.message })
-    res.status(503).json({ error: 'Unable to load the certificate because the database service is unavailable. Please retry.' })
+    res.status(503).json({ error: `Unable to load certificate: ${error.message || 'Database operation failed'}` })
   }
 })
 
