@@ -615,6 +615,12 @@ async function createCertificatePdf(data) {
   if(!templateResponse.ok)throw new Error('Unable to load the FU-GLIDE certificate template')
   const templateImage=new Uint8Array(await templateResponse.arrayBuffer())
   pdf.addImage(templateImage,'PNG',0,0,210,297,undefined,'FAST')
+  pdf.setDrawColor(...purple)
+  pdf.setLineWidth(.8)
+  pdf.rect(6.7,6.7,196.6,283.6)
+  pdf.setDrawColor(...gold)
+  pdf.setLineWidth(.45)
+  pdf.rect(9.4,9.4,191.2,278.2)
   const purple=[80,33,117],gold=[181,145,54],ink=[42,38,47],muted=[100,93,108]
   const right=194,center=105,left=19
   const text=(value,x,y,size,color=ink,font='normal',options={})=>{
