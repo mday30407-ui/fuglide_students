@@ -618,10 +618,10 @@ async function createCertificatePdf(data) {
   const purple=[80,33,117],gold=[181,145,54],ink=[42,38,47],muted=[100,93,108]
   pdf.setDrawColor(...purple)
   pdf.setLineWidth(.8)
-  pdf.rect(7,7,196,283)
+  pdf.rect(7,49,196,241)
   pdf.setDrawColor(...gold)
   pdf.setLineWidth(.45)
-  pdf.rect(9.8,9.8,190.4,277.4)
+  pdf.rect(9.8,52,190.4,234)
   const right=194,center=105,left=19
   const text=(value,x,y,size,color=ink,font='normal',options={})=>{
     if(!value)return
@@ -708,9 +708,9 @@ async function createCertificatePdf(data) {
   }
 
   text(`For ${data.companyName||'FU-GLIDE Innovation Intelligence Network'}`,left,236,10,ink,'bold',{maxWidth:125})
-  pdf.setDrawColor(80,73,87);pdf.setLineWidth(.3);pdf.line(left,263,93,263)
-  text(data.signatoryName||'Authorized signatory',left,272,9.5,ink,'bold')
-  text(data.signatoryDesignation||'Designation',left,278,9,muted)
+  pdf.setDrawColor(80,73,87);pdf.setLineWidth(.3);pdf.line(left,256,93,256)
+  text(data.signatoryName||'Authorized signatory',left,265,9.5,ink,'bold')
+  text(data.signatoryDesignation||'Designation',left,271,9,muted)
   return pdf
 }
 
