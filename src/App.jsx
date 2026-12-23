@@ -618,10 +618,10 @@ async function createCertificatePdf(data) {
   const purple=[80,33,117],gold=[181,145,54],ink=[42,38,47],muted=[100,93,108]
   pdf.setDrawColor(...purple)
   pdf.setLineWidth(.8)
-  pdf.rect(7,49,196,241)
+  pdf.rect(7,8.3,196,281.7)
   pdf.setDrawColor(...gold)
   pdf.setLineWidth(.45)
-  pdf.rect(9.8,52,190.4,234)
+  pdf.rect(9.8,11.3,190.4,274.7)
   const right=194,center=105,left=19
   const text=(value,x,y,size,color=ink,font='normal',options={})=>{
     if(!value)return

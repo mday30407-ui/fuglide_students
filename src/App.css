@@ -82,8 +82,8 @@ td strong { font-size:13px }.cell-id {display:block;color:var(--muted);font-size
 .login-brand-logo{width:min(230px,65%);height:150px;object-fit:contain}
 .certificate-paper{position:relative;width:calc(100% - 36px);aspect-ratio:210/297;min-height:0;margin:18px;padding:0;border:0;background-color:#fff;background-size:100% 100%;background-repeat:no-repeat;box-shadow:0 8px 26px rgba(40,28,52,.12);display:block;overflow:hidden;container-type:inline-size;color:#28232d}
 .certificate-paper::before,.certificate-paper::after{content:'';position:absolute;pointer-events:none;z-index:20}
-.certificate-paper::before{inset:16.5% 3.2% 4.5%;border:clamp(2px,.55cqw,4px) solid #53237a}
-.certificate-paper::after{inset:17.5% 4.5% 5.5%;border:clamp(1px,.28cqw,2px) solid #b59540}
+.certificate-paper::before{inset:2.8% 3.2% 4.5%;border:clamp(2px,.55cqw,4px) solid #53237a}
+.certificate-paper::after{inset:3.8% 4.5% 5.5%;border:clamp(1px,.28cqw,2px) solid #b59540}
 .certificate-paper-inner{position:absolute;inset:0;width:100%;height:100%;border:0;outline:0;padding:0;display:block;overflow:hidden;font-family:Georgia,'Times New Roman',serif;text-align:left}
 .certificate-template-header{position:absolute;top:6.5%;left:34%;right:7%;display:flex;flex-direction:column;align-items:flex-end;text-align:right;line-height:1.25}
 .certificate-template-header strong{font-size:clamp(13px,3.8cqw,27px);line-height:1.1;color:#502175;font-weight:700}
