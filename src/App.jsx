@@ -616,6 +616,12 @@ async function createCertificatePdf(data) {
   const templateImage=new Uint8Array(await templateResponse.arrayBuffer())
   pdf.addImage(templateImage,'PNG',0,0,210,297,undefined,'FAST')
   const purple=[80,33,117],gold=[181,145,54],ink=[42,38,47],muted=[100,93,108]
+  pdf.setDrawColor(...purple)
+  pdf.setLineWidth(.8)
+  pdf.rect(7,7,196,283)
+  pdf.setDrawColor(...gold)
+  pdf.setLineWidth(.45)
+  pdf.rect(9.8,9.8,190.4,277.4)
   const right=194,center=105,left=19
   const text=(value,x,y,size,color=ink,font='normal',options={})=>{
     if(!value)return
