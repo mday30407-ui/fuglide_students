@@ -87,7 +87,7 @@ async function api(path, options = {}) {
         throw new Error(`API returned invalid JSON (HTTP ${response.status}).`)
       }
     } else {
-      throw new Error(`API returned a non-JSON response (HTTP ${response.status}). Check that the backend API is deployed and configured.`)
+      throw new Error(`Backend API is unavailable (HTTP ${response.status}). Set VITE_API_URL to the deployed API base URL and ensure the backend is running.`)
     }
   }
   if (!response.ok) throw new Error(data.error || `Request failed (HTTP ${response.status})`)

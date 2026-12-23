@@ -261,16 +261,26 @@ const createNextTemplateVersion = async (fields, name, createdBy) => {
 const ensureCertificateDraft = async (enrollment, adminId) => {
   let certificate = await Certificate.findOne({ enrollment: enrollment._id })
   if (certificate) {
+    const template = await getDefaultTemplate()
+    certificate.history = Array.isArray(certificate.history) ? certificate.history : []
+    certificate.currentVersion = Number(certificate.currentVersion) || 1
     if (!certificate.data) {
-      const template = await getDefaultTemplate()
       certificate.data = certificateDataFor(enrollment, template.fields, certificate.certificateNumber)
       certificate.batch = certificate.batch || enrollment.batch._id
       certificate.templateVersion = template.version
-      certificate.currentVersion = certificate.currentVersion || 1
-      certificate.history = [{
-        version: certificate.currentVersion, status: certificate.status === 'Issued' ? 'Issued' : 'Generated',
-        data: certificate.data, templateVersion: template.version, generatedBy: adminId
-      }]
+    }
+    if (!certificate.history.find(item => item.version === certificate.currentVersion)) {
+      const status = ['Generated', 'Issued', 'Revoked'].includes(certificate.status) ? certificate.status : 'Draft'
+      certificate.history.push({
+        version: certificate.currentVersion,
+        status,
+        data: certificate.data,
+        templateVersion: certificate.templateVersion || template.version,
+        generatedBy: adminId
+      })
+    }
+    if (certificate.templateVersion == null) certificate.templateVersion = template.version
+    if (certificate.isModified()) {
       await certificate.save()
     }
     return certificate
@@ -567,13 +577,23 @@ app.get('/api/certificates/:id', async (req, res) => {
 app.put('/api/certificates/:id', async (req, res) => {
   const certificate = await Certificate.findById(req.params.id)
   if (!certificate) return res.status(404).json({ error: 'Certificate not found' })
+  certificate.history = Array.isArray(certificate.history) ? certificate.history : []
+  certificate.currentVersion = Number(certificate.currentVersion) || 1
   const latest = certificate.history.find(item => item.version === certificate.currentVersion)
   if (latest?.status === 'Generated' || latest?.status === 'Issued' || latest?.status === 'Revoked') {
     certificate.currentVersion += 1
     certificate.history.push({ version: certificate.currentVersion, status: 'Draft', data: req.body.data, templateVersion: req.body.templateVersion || certificate.templateVersion, generatedBy: req.admin.id })
-  } else {
+  } else if (latest) {
     latest.data = req.body.data
     latest.templateVersion = req.body.templateVersion || certificate.templateVersion
+  } else {
+    certificate.history.push({
+      version: certificate.currentVersion,
+      status: 'Draft',
+      data: req.body.data,
+      templateVersion: req.body.templateVersion || certificate.templateVersion,
+      generatedBy: req.admin.id
+    })
   }
   certificate.data = req.body.data
   certificate.templateVersion = req.body.templateVersion || certificate.templateVersion
