@@ -91,6 +91,7 @@ td strong { font-size:13px }.cell-id {display:block;color:var(--muted);font-size
 .certificate-template-title:after{content:'';position:absolute;left:22%;right:22%;bottom:-10%;height:1px;background:#b59540}
 .certificate-template-salutation{position:absolute;top:31.2%;left:8%;right:8%;text-align:center;font-size:clamp(6px,1.45cqw,10px);font-weight:700;letter-spacing:.16em}
 .certificate-template-body{position:absolute;top:35.3%;left:9%;right:8.5%;bottom:25%;white-space:pre-wrap;overflow:hidden;overflow-wrap:anywhere;font-family:Georgia,'Times New Roman',serif;line-height:1.55;color:#302b35}
+.certificate-template-body strong{font-family:'Times New Roman',serif;font-weight:700}
 .certificate-template-signatory-org{position:absolute;top:78.5%;left:9%;right:10%;font-size:clamp(6px,1.35cqw,9.5px);font-weight:700;line-height:1.35}
 .certificate-template-signature{position:absolute;left:9%;top:87.8%;width:36%;display:flex;flex-direction:column;border-top:1px solid #625a69;padding-top:1%;font-size:clamp(6px,1.3cqw,9px);line-height:1.4}
 .certificate-template-signature span{color:#655e6a}
