@@ -615,6 +615,10 @@ async function createCertificatePdf(data) {
   if(!templateResponse.ok)throw new Error('Unable to load the FU-GLIDE certificate template')
   const templateImage=new Uint8Array(await templateResponse.arrayBuffer())
   pdf.addImage(templateImage,'PNG',0,0,210,297,undefined,'FAST')
+  const logoResponse=await fetch(brandLogo)
+  if(!logoResponse.ok)throw new Error('Unable to load the FU-GLIDE logo')
+  const logoImage=new Uint8Array(await logoResponse.arrayBuffer())
+  pdf.addImage(logoImage,'JPEG',10.5,7.1,52.5,47.5,undefined,'FAST')
   const purple=[80,33,117],gold=[181,145,54],ink=[42,38,47],muted=[100,93,108]
   pdf.setDrawColor(...purple)
   pdf.setLineWidth(.8)
@@ -720,6 +724,7 @@ function CertificatePreview({data}) {
   const issueDate=data.certificateIssueDate?new Date(`${data.certificateIssueDate}T00:00:00`).toLocaleDateString('en-IN',{day:'2-digit',month:'long',year:'numeric'}):'Issue date'
   return <div className="certificate-paper" style={{backgroundImage:`url("${certificateTemplateBackground}")`}}>
     <div className="certificate-paper-inner">
+      <img className="certificate-template-logo" src={brandLogo} alt="FU-GLIDE logo"/>
       <header className="certificate-template-header">
         <strong>{shortCompanyName}</strong>
         <span>{CERTIFICATE_COMPANY_SUBTITLE}</span>
