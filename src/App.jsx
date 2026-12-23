@@ -290,11 +290,19 @@ function Courses() {
 function Batches() {
   const [batches,setBatches]=useState([]), [courses,setCourses]=useState([]), [modal,setModal]=useState(false), [editingId,setEditingId]=useState('')
   const [error,setError]=useState('')
+  const [loading,setLoading]=useState(true)
   const [deleteTarget,setDeleteTarget]=useState(null), [deleteError,setDeleteError]=useState('')
   const [deleteBusy,setDeleteBusy]=useState(false), [notice,setNotice]=useState('')
   const deleteInFlight=useRef(false)
   const [form,setForm]=useState({ course:'',name:'',startDate:'',endDate:'',days:['Monday','Tuesday','Wednesday','Thursday','Friday'],startTime:'09:00',endTime:'10:30',instructor:'',capacity:30,status:'Upcoming',timezone:'Asia/Kolkata'})
-  const load=()=>Promise.all([api('/batches'),api('/courses')]).then(([b,c])=>{setBatches(b);setCourses(c)})
+  const load=async()=>{
+    setLoading(true)
+    try{
+      const [b,c]=await Promise.all([api('/batches'),api('/courses')])
+      setBatches(b);setCourses(c);setError('')
+    }catch(err){setError(`Unable to load batches: ${err.message}`)}
+    finally{setLoading(false)}
+  }
   useEffect(() => { load() }, [])
   const openCreate=()=>{setEditingId('');setError('');setForm({ course:'',name:'',startDate:'',endDate:'',days:['Monday','Tuesday','Wednesday','Thursday','Friday'],startTime:'09:00',endTime:'10:30',instructor:'',capacity:30,status:'Upcoming',timezone:'Asia/Kolkata'});setModal(true)}
   const openEdit=b=>{
@@ -333,7 +341,8 @@ function Batches() {
   return <>
     <PageHeader title="Batches" description="Manage course schedules and capacity" action={<button className="button primary" onClick={openCreate}><Plus size={17}/>Create batch</button>} />
     {notice&&<div className="alert" role="status">{notice}</div>}
-    <div className="panel table-wrap"><table><thead><tr><th>Batch</th><th>Course</th><th>Schedule</th><th>Timing</th><th>Instructor</th><th>Status</th><th>Actions</th></tr></thead><tbody>{batches.map(b=><tr key={b._id}><td><strong>{b.name}</strong><small className="cell-id">{b.batchId}</small></td><td>{b.course?.name}</td><td>{b.startDate} – {b.endDate}<small className="cell-id">{b.days?.join(', ')}</small></td><td>{b.startTime}–{b.endTime}</td><td>{b.instructor || '—'}</td><td><span className={`status ${b.status.toLowerCase()}`}>{b.status}</span></td><td><div className="row-actions"><button className="certificate-action" disabled={deleteBusy} onClick={()=>openEdit(b)}><Pencil size={14}/>Edit</button><button className="button danger" disabled={deleteBusy} onClick={()=>openDelete(b)}><Trash2 size={14}/>Delete</button></div></td></tr>)}</tbody></table></div>
+    {error&&<div className="alert error" role="alert">{error}</div>}
+    <div className="panel table-wrap"><table><thead><tr><th>Batch</th><th>Course</th><th>Schedule</th><th>Timing</th><th>Instructor</th><th>Status</th><th>Actions</th></tr></thead><tbody>{loading?<tr><td colSpan="7">Loading batches…</td></tr>:batches.length?batches.map(b=><tr key={b._id}><td><strong>{b.name}</strong><small className="cell-id">{b.batchId}</small></td><td>{b.course?.name}</td><td>{b.startDate} – {b.endDate}<small className="cell-id">{b.days?.join(', ')}</small></td><td>{b.startTime}–{b.endTime}</td><td>{b.instructor || '—'}</td><td><span className={`status ${(b.status||'Upcoming').toLowerCase()}`}>{b.status||'Upcoming'}</span></td><td><div className="row-actions"><button className="certificate-action" disabled={deleteBusy} onClick={()=>openEdit(b)}><Pencil size={14}/>Edit</button><button className="button danger" disabled={deleteBusy} onClick={()=>openDelete(b)}><Trash2 size={14}/>Delete</button></div></td></tr>):<tr><td colSpan="7">No batches have been created yet.</td></tr>}</tbody></table></div>
     {modal&&<Modal title={editingId?'Edit batch':'Create batch'} onClose={()=>{setModal(false);setEditingId('')}}><form onSubmit={submit} className="form-grid two">
       {error&&<div className="alert error span-2">{error}</div>}
       <label>Course<select required value={form.course} onChange={e=>setForm({...form,course:e.target.value})}><option value="">Select course</option>{courses.map(c=><option key={c._id} value={c._id}>{c.name}</option>)}</select></label>
@@ -448,8 +457,13 @@ function AddStudent() {
 function StudentProfile() {
   const {id}=useParams(),navigate=useNavigate()
   const [student,setStudent]=useState(null),[tab,setTab]=useState('personal'),[error,setError]=useState('')
+  const [enrollmentModal,setEnrollmentModal]=useState(false),[enrollmentNotice,setEnrollmentNotice]=useState('')
   const load=()=>api(`/students/${id}`).then(setStudent).catch(e=>setError(e.message))
   useEffect(() => { load() }, [id])
+  const addEnrollment=enrollment=>{
+    setStudent(current=>({...current,enrollments:[enrollment,...(current.enrollments||[])]}))
+    setEnrollmentModal(false);setEnrollmentNotice('Course enrollment added successfully.')
+  }
   if(error)return<div className="alert error">{error}</div>
   if(!student)return<div className="loading">Loading student…</div>
   return <>
@@ -457,11 +471,66 @@ function StudentProfile() {
     <section className="profile-header"><div className="avatar">{student.photoUrl?<img src={student.photoUrl} alt={`${student.fullName} profile`}/>:student.fullName?.split(' ').map(x=>x[0]).slice(0,2).join('')}</div><div><h1>{student.fullName}</h1><p>{student.studentId} · {student.email}</p></div><button className="button secondary" onClick={()=>setTab('certificates')}><Award size={15}/>Certificates</button><button className="button secondary download-record" onClick={()=>window.print()}>Download record</button></section>
     <div className="tabs">{['personal','enrollments','attendance','progress','certificates'].map(t=><button key={t} className={tab===t?'active':''} onClick={()=>setTab(t)}>{t}</button>)}</div>
     {tab==='personal'&&<section className="profile-grid"><Info title="Contact" items={[['Email',student.email],['Mobile',student.mobile],['WhatsApp',student.whatsapp],['Address',[student.address,student.city,student.state,student.pinCode].filter(Boolean).join(', ')]]}/><Info title="Education" items={[['College',student.college],['Department',student.department],['Degree',student.degree],['Academic year',student.academicYear],['Register number',student.registerNumber]]}/></section>}
-    {tab==='enrollments'&&<div className="panel table-wrap"><table><thead><tr><th>Course</th><th>Batch</th><th>Dates</th><th>Attendance</th><th>Progress</th><th>Status</th></tr></thead><tbody>{student.enrollments.map(e=><tr key={e._id}><td><strong>{e.course?.name}</strong></td><td>{e.batch?.name}</td><td>{e.startDate} – {e.expectedEndDate}</td><td>{e.attendancePercentage}%</td><td>{e.progressPercentage}%</td><td><span className={`status ${e.status.toLowerCase()}`}>{e.status}</span></td></tr>)}</tbody></table></div>}
+    {tab==='enrollments'&&<>
+      <div className="form-actions enrollment-actions"><button className="button primary" onClick={()=>{setEnrollmentNotice('');setEnrollmentModal(true)}}><Plus size={16}/>Add course enrollment</button></div>
+      {enrollmentNotice&&<div className="alert" role="status">{enrollmentNotice}</div>}
+      <div className="panel table-wrap"><table><thead><tr><th>Course</th><th>Batch</th><th>Dates</th><th>Attendance</th><th>Progress</th><th>Status</th></tr></thead><tbody>{student.enrollments.length?student.enrollments.map(e=><tr key={e._id}><td><strong>{e.course?.name}</strong></td><td>{e.batch?.name}</td><td>{e.startDate} – {e.expectedEndDate}</td><td>{e.attendancePercentage}%</td><td>{e.progressPercentage}%</td><td><span className={`status ${e.status.toLowerCase()}`}>{e.status}</span></td></tr>):<tr><td colSpan="6">No course enrollments yet.</td></tr>}</tbody></table></div>
+      {enrollmentModal&&<AddEnrollmentModal student={student} onClose={()=>setEnrollmentModal(false)} onCreated={addEnrollment}/>}
+    </>}
     {tab==='attendance'&&<Attendance studentId={student._id}/>}
     {tab==='progress'&&<Progress studentId={student._id} enrollments={student.enrollments}/>}
     {tab==='certificates'&&<Certificates studentId={student._id}/>}
   </>
+}
+
+function AddEnrollmentModal({student,onClose,onCreated}) {
+  const [courses,setCourses]=useState([]),[batches,setBatches]=useState([])
+  const [course,setCourse]=useState(''),[batch,setBatch]=useState('')
+  const [enrollmentDate,setEnrollmentDate]=useState(new Date().toISOString().slice(0,10))
+  const [startDate,setStartDate]=useState(''),[expectedEndDate,setExpectedEndDate]=useState('')
+  const [error,setError]=useState(''),[coursesLoading,setCoursesLoading]=useState(true),[batchesLoading,setBatchesLoading]=useState(false),[saving,setSaving]=useState(false)
+  const requestInFlight=useRef(false)
+  useEffect(()=>{
+    let active=true
+    api('/courses').then(items=>{if(active)setCourses(items)})
+      .catch(err=>{if(active)setError(`Unable to load courses: ${err.message}`)})
+      .finally(()=>{if(active)setCoursesLoading(false)})
+    return()=>{active=false}
+  },[])
+  useEffect(()=>{
+    let active=true
+    setBatches([]);setBatch('')
+    if(!course){setBatchesLoading(false);return()=>{active=false}}
+    setBatchesLoading(true);setError('')
+    api(`/batches?course=${encodeURIComponent(course)}`)
+      .then(items=>{if(active)setBatches(items.filter(item=>!['Cancelled','Completed'].includes(item.status)))})
+      .catch(err=>{if(active)setError(`Unable to load batches: ${err.message}`)})
+      .finally(()=>{if(active)setBatchesLoading(false)})
+    return()=>{active=false}
+  },[course])
+  const submit=async event=>{
+    event.preventDefault()
+    if(requestInFlight.current)return
+    requestInFlight.current=true;setSaving(true);setError('')
+    try{
+      const enrollment=await api('/enrollments',{method:'POST',body:JSON.stringify({
+        student:student._id,course,batch,enrollmentDate,startDate,expectedEndDate,status:'Upcoming'
+      })})
+      onCreated(enrollment)
+    }catch(err){setError(err.message)}
+    finally{requestInFlight.current=false;setSaving(false)}
+  }
+  return <Modal title={`Enroll ${student.fullName} in another course`} onClose={()=>{if(!saving)onClose()}}>
+    <form className="form-grid two" onSubmit={submit}>
+      {error&&<div className="alert error span-2" role="alert">{error}</div>}
+      <label>Course<select required value={course} disabled={coursesLoading||saving} onChange={event=>setCourse(event.target.value)}><option value="">{coursesLoading?'Loading courses…':'Select course'}</option>{courses.map(item=><option key={item._id} value={item._id}>{item.name}</option>)}</select></label>
+      <label>Batch<select required value={batch} disabled={!course||batchesLoading||saving} onChange={event=>setBatch(event.target.value)}><option value="">{batchesLoading?'Loading batches…':course&&!batches.length?'No available batches for this course':'Select batch'}</option>{batches.map(item=><option key={item._id} value={item._id}>{item.name}</option>)}</select></label>
+      <label>Enrollment date<input required type="date" value={enrollmentDate} onChange={event=>setEnrollmentDate(event.target.value)} disabled={saving}/></label>
+      <label>Course start date<input type="date" value={startDate} onChange={event=>setStartDate(event.target.value)} disabled={saving}/></label>
+      <label>Expected completion date<input type="date" value={expectedEndDate} onChange={event=>setExpectedEndDate(event.target.value)} disabled={saving}/></label>
+      <div className="form-actions span-2"><button type="button" className="button secondary" disabled={saving} onClick={onClose}>Cancel</button><button className="button primary" disabled={saving||coursesLoading||batchesLoading}>{saving?'Adding enrollment…':'Add enrollment'}</button></div>
+    </form>
+  </Modal>
 }
 
 function Info({title,items}){return <article className="panel info-card"><h2>{title}</h2>{items.map(([k,v])=><div className="info-row" key={k}><span>{k}</span><strong>{empty(v)}</strong></div>)}</article>}
