@@ -229,10 +229,10 @@ const certificateDataFor = (enrollment, templateFields, number) => ({
   ...templateFields,
   body: templateFields.body || DEFAULT_CERTIFICATE_TEMPLATE.body,
   certificateNumber: number,
-  studentName: enrollment.student.fullName || '',
-  studentDegree: enrollment.student.degree || '',
-  studentCollege: enrollment.student.college || '',
-  courseName: enrollment.course.name || '',
+  studentName: enrollment.student?.fullName || '',
+  studentDegree: enrollment.student?.degree || '',
+  studentCollege: enrollment.student?.college || '',
+  courseName: enrollment.course?.name || '',
   internshipStartDate: enrollment.startDate || '',
   internshipEndDate: enrollment.actualCompletionDate || '',
   certificateIssueDate: new Date().toISOString().slice(0, 10)
@@ -266,7 +266,7 @@ const ensureCertificateDraft = async (enrollment, adminId) => {
     certificate.currentVersion = Number(certificate.currentVersion) || 1
     if (!certificate.data) {
       certificate.data = certificateDataFor(enrollment, template.fields, certificate.certificateNumber)
-      certificate.batch = certificate.batch || enrollment.batch._id
+      certificate.batch = certificate.batch || enrollment.batch?._id
       certificate.templateVersion = template.version
     }
     if (!certificate.history.find(item => item.version === certificate.currentVersion)) {
@@ -284,6 +284,11 @@ const ensureCertificateDraft = async (enrollment, adminId) => {
       await certificate.save()
     }
     return certificate
+  }
+  if (!enrollment.student) {
+    const error = new Error('The student record is missing or has been deleted')
+    error.status = 409
+    throw error
   }
   const template = await getDefaultTemplate()
   const number = await certificateNumber()
@@ -571,6 +576,7 @@ app.get('/api/completed/:enrollmentId/certificate', async (req, res) => {
     res.json(populated)
   } catch (error) {
     console.error(`Certificate view failed for enrollment ${req.params.enrollmentId}: ${error.name || 'Error'}: ${error.message || 'Unknown error'}`)
+    if (error.status === 409) return res.status(409).json({ error: error.message })
     res.status(503).json({ error: 'Unable to load the certificate because the database service is unavailable. Please retry.' })
   }
 })
