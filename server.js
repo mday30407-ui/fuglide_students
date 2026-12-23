@@ -270,13 +270,23 @@ const ensureCertificateDraft = async (enrollment, adminId) => {
       certificate.templateVersion = template.version
     }
     if (!certificate.history.find(item => item.version === certificate.currentVersion)) {
-      const status = ['Generated', 'Issued', 'Revoked'].includes(certificate.status) ? certificate.status : 'Draft'
+      const hasGeneratedHistory = certificate.history.some(item => item.pdfUrl)
+      const status = hasGeneratedHistory && ['Generated', 'Issued', 'Revoked'].includes(certificate.status)
+        ? certificate.status
+        : 'Draft'
       certificate.history.push({
         version: certificate.currentVersion,
         status,
         data: certificate.data,
         templateVersion: certificate.templateVersion || template.version,
         generatedBy: adminId
+      })
+    }
+    const hasPdfHistory = certificate.history.some(item => item.pdfUrl)
+    if (!hasPdfHistory && certificate.status === 'Generated') {
+      certificate.status = 'Draft'
+      certificate.history.forEach(item => {
+        if (item.status === 'Generated') item.status = 'Draft'
       })
     }
     if (certificate.templateVersion == null) certificate.templateVersion = template.version
@@ -577,7 +587,7 @@ app.get('/api/completed/:enrollmentId/certificate', async (req, res) => {
   } catch (error) {
     console.error(`Certificate view failed for enrollment ${req.params.enrollmentId}: ${error.name || 'Error'}: ${error.message || 'Unknown error'}`)
     if (error.status === 409) return res.status(409).json({ error: error.message })
-    res.status(503).json({ error: `Unable to load certificate: ${error.message || 'Database operation failed'}` })
+    res.status(503).json({ error: 'Unable to load the certificate because the database service is unavailable. Please retry.' })
   }
 })
 
