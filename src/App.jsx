@@ -615,12 +615,6 @@ async function createCertificatePdf(data) {
   if(!templateResponse.ok)throw new Error('Unable to load the FU-GLIDE certificate template')
   const templateImage=new Uint8Array(await templateResponse.arrayBuffer())
   pdf.addImage(templateImage,'PNG',0,0,210,297,undefined,'FAST')
-  pdf.setDrawColor(...purple)
-  pdf.setLineWidth(.8)
-  pdf.rect(6.7,6.7,196.6,283.6)
-  pdf.setDrawColor(...gold)
-  pdf.setLineWidth(.45)
-  pdf.rect(9.4,9.4,191.2,278.2)
   const purple=[80,33,117],gold=[181,145,54],ink=[42,38,47],muted=[100,93,108]
   const right=194,center=105,left=19
   const text=(value,x,y,size,color=ink,font='normal',options={})=>{
@@ -629,11 +623,11 @@ async function createCertificatePdf(data) {
     pdf.text(String(value),x,y,options)
   }
   const shortCompanyName=String(data.companyName||'FU-GLIDE').replace(/\s*[–-]\s*Innovation Intelligence Network$/i,'').replace(/\s+Innovation Intelligence Network$/i,'')
-  text(shortCompanyName,right,17,18,purple,'bold',{align:'right',maxWidth:105})
-  text(CERTIFICATE_COMPANY_SUBTITLE, right, 25, 7.4, gold, 'normal', {align:'right',maxWidth:108})
-  text(CERTIFICATE_COMPANY_ADDRESS, right, 31, 7.2, muted, 'normal', {align:'right',maxWidth:108})
-  text(CERTIFICATE_COMPANY_CONTACT, right, 36, 7.2, muted, 'normal', {align:'right',maxWidth:108})
-  text(CERTIFICATE_COMPANY_WEBSITE, right, 41, 7.2, muted, 'normal', {align:'right'})
+  text(shortCompanyName,right,20,18,purple,'bold',{align:'right',maxWidth:105})
+  text(CERTIFICATE_COMPANY_SUBTITLE, right, 28, 7.4, gold, 'normal', {align:'right',maxWidth:108})
+  text(CERTIFICATE_COMPANY_ADDRESS, right, 34, 7.2, muted, 'normal', {align:'right',maxWidth:108})
+  text(CERTIFICATE_COMPANY_CONTACT, right, 39, 7.2, muted, 'normal', {align:'right',maxWidth:108})
+  text(CERTIFICATE_COMPANY_WEBSITE, right, 44, 7.2, muted, 'normal', {align:'right'})
 
   pdf.setFont('times','bold');pdf.setFontSize(9.5);pdf.setTextColor(...ink);pdf.text('Ref. No:',left,59)
   text(data.certificateNumber||'Certificate number',32,59,9.5)
