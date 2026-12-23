@@ -618,7 +618,7 @@ async function createCertificatePdf(data) {
   const logoResponse=await fetch(brandLogo)
   if(!logoResponse.ok)throw new Error('Unable to load the FU-GLIDE logo')
   const logoImage=new Uint8Array(await logoResponse.arrayBuffer())
-  pdf.addImage(logoImage,'JPEG',10.5,14.8,52.5,47.5,undefined,'FAST')
+  pdf.addImage(logoImage,'JPEG',10.5,10,36.5,33,undefined,'FAST')
   const purple=[80,33,117],gold=[181,145,54],ink=[42,38,47],muted=[100,93,108]
   pdf.setDrawColor(...purple)
   pdf.setLineWidth(.8)
