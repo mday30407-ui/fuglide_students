@@ -25,7 +25,7 @@ const certificateDateText = value => {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value || ''))
   return match ? `${match[3]}-${match[2]}-${match[1]}` : String(value || '')
 }
-const DEFAULT_CERTIFICATE_BODY = `This is to certify that {{studentName}}{{studentDetailsPhrase}} has successfully completed their internship in {{courseName}} at FU-GLIDE – Innovation Intelligence Network from {{internshipStartDate}} to {{internshipEndDate}}.
+const DEFAULT_CERTIFICATE_BODY = `This is to certify that  {{studentName}}{{studentDetailsPhrase}} has successfully completed their internship in {{courseName}} at FU-GLIDE – Innovation Intelligence Network from {{internshipStartDate}} to {{internshipEndDate}}.
 
 During the internship, they gained practical exposure to the organization's structure, operations, professional practices, departmental activities, and day-to-day work processes relevant to their area of study.
 
@@ -40,21 +40,27 @@ const certificateBodyFor = data => String(data.body || DEFAULT_CERTIFICATE_BODY)
   if (key === 'internshipStartDate' || key === 'internshipEndDate') return certificateDateText(data[key])
   return String(data[key] || '')
 })
-const certificateBodyParts = data => {
-  const details = [data.studentDegree, data.studentCollege].filter(Boolean).join(', ')
-  const template = String(data.body || DEFAULT_CERTIFICATE_BODY)
-    .replace('{{studentDetailsPhrase}}', details ? ', a student of {{studentDegree}}, {{studentCollege}},' : '')
-  return template.split(/(\{\{\w+\}\})/g).map((part, index) => {
+const certificateBoldKeys = new Set(['studentName', 'studentDetailsPhrase', 'courseName', 'internshipStartDate', 'internshipEndDate'])
+const certificateBodySegments = (data, templateText = data.body || DEFAULT_CERTIFICATE_BODY) =>
+  String(templateText).split(/(\{\{\w+\}\})/g).map((part, index) => {
     const token = /^\{\{(\w+)\}\}$/.exec(part)
-    if (!token) return part
+    if (!token) return { text: part, bold: false, index }
     const key = token[1]
-    const value = key === 'internshipStartDate' || key === 'internshipEndDate'
-      ? certificateDateText(data[key])
-      : String(data[key] || '')
-    return ['studentName', 'studentDegree', 'studentCollege', 'courseName', 'internshipStartDate', 'internshipEndDate'].includes(key)
-      ? <strong key={`${key}-${index}`}>{value}</strong>
-      : value
+    let value = String(data[key] || '')
+    if (key === 'studentDetailsPhrase') {
+      const details = [data.studentDegree, data.studentCollege].filter(Boolean).join(', ')
+      value = details ? `, a student of ${details},` : ''
+    } else if (key === 'internshipStartDate' || key === 'internshipEndDate') {
+      value = certificateDateText(data[key])
+    }
+    return { text: value, bold: certificateBoldKeys.has(key), index }
   })
+const certificateBodyParts = data => {
+  return certificateBodySegments(data).map((segment, index) =>
+    segment.bold
+      ? <strong key={`${segment.index}-${index}`}>{segment.text}</strong>
+      : segment.text
+  )
 }
 const certificatePdfUrl = (certificate) =>
   certificate?.history?.find(item => item.version === certificate.currentVersion)?.pdfUrl || certificate?.pdfUrl
@@ -635,27 +641,64 @@ async function createCertificatePdf(data) {
   pdf.setFont('times','bold');pdf.setFontSize(10);pdf.setTextColor(...ink)
   pdf.text('T O   W H O M   I T   M A Y   C O N C E R N',center,96,{align:'center'})
 
-  const body=certificateBodyFor(data)
-  const paragraphs=body.split(/\n\s*\n/).filter(Boolean)
+  const paragraphTemplates=String(data.body||DEFAULT_CERTIFICATE_BODY).split(/\n\s*\n/).filter(Boolean)
   const bodyTop=108,bodyBottom=225,bodyWidth=172
   let fontSize=Math.max(9,Math.min(14,Number(data.fontSize)||12))
-  const measureBody=size=>{
+  const wrapBody=size=>{
     pdf.setFont('times','normal');pdf.setFontSize(size)
-    const lines=paragraphs.map(paragraph=>pdf.splitTextToSize(paragraph,bodyWidth))
-    const height=lines.reduce((total,paragraphLines)=>total+paragraphLines.length*size*.48+3,0)
-    return {lines,height}
+    const bodyLines=[]
+    let height=0
+    for(const paragraphTemplate of paragraphTemplates){
+      const segments=certificateBodySegments(data,paragraphTemplate)
+      let line=[],lineWidth=0
+      const flush=()=>{
+        if(!line.length)return
+        bodyLines.push({runs:line,breakAfter:false})
+        height+=size*.48
+        line=[];lineWidth=0
+      }
+      for(const segment of segments){
+        for(const token of segment.text.match(/\S+|\s+/g)||[]){
+          const isWhitespace=/^\s+$/.test(token)
+          if(isWhitespace){
+            if(!line.length)continue
+            const width=pdf.getTextWidth(token)
+            line.push({text:token,bold:segment.bold})
+            lineWidth+=width
+            continue
+          }
+          pdf.setFont('times',segment.bold?'bold':'normal')
+          const tokenWidth=pdf.getTextWidth(token)
+          if(lineWidth+tokenWidth>bodyWidth&&line.length){
+            flush()
+          }
+          line.push({text:token,bold:segment.bold})
+          lineWidth+=tokenWidth
+        }
+      }
+      flush()
+      if(bodyLines.length)bodyLines[bodyLines.length-1].breakAfter=true
+      height+=3
+    }
+    return {lines:bodyLines,height}
   }
-  let measured=measureBody(fontSize)
+  let measured=wrapBody(fontSize)
   while(measured.height>bodyBottom-bodyTop&&fontSize>8.5){
     fontSize=Math.max(8.5,fontSize-.5)
-    measured=measureBody(fontSize)
+    measured=wrapBody(fontSize)
   }
   const bodyLines=measured.lines
-  pdf.setFont('times','normal');pdf.setFontSize(fontSize);pdf.setTextColor(...ink)
+  pdf.setFontSize(fontSize);pdf.setTextColor(...ink)
   let y=bodyTop
-  for(const lines of bodyLines){
-    for(const line of lines){pdf.text(line,left,y);y+=fontSize*.48}
-    y+=3
+  for(const line of bodyLines){
+    let x=left
+    for(const segment of line.runs){
+      pdf.setFont('times',segment.bold?'bold':'normal')
+      pdf.text(segment.text,x,y)
+      x+=pdf.getTextWidth(segment.text)
+    }
+    y+=fontSize*.48
+    if(line.breakAfter)y+=3
   }
 
   text(`For ${data.companyName||'FU-GLIDE Innovation Intelligence Network'}`,left,236,10,ink,'bold',{maxWidth:125})
