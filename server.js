@@ -561,11 +561,18 @@ app.post('/api/certificate-templates/default/restore', async (req, res) => {
 })
 
 app.get('/api/completed/:enrollmentId/certificate', async (req, res) => {
-  const enrollment = await populateEnrollment(Enrollment.findById(req.params.enrollmentId))
-  if (!enrollment) return res.status(404).json({ error: 'Enrollment not found' })
-  if (enrollment.status !== 'Completed') return res.status(403).json({ error: 'Certificates are available only after authorized course completion' })
-  const certificate = await ensureCertificateDraft(enrollment, req.admin.id)
-  res.json(await Certificate.findById(certificate._id).populate('student course batch enrollment'))
+  try {
+    const enrollment = await populateEnrollment(Enrollment.findById(req.params.enrollmentId))
+    if (!enrollment) return res.status(404).json({ error: 'Enrollment not found' })
+    if (enrollment.status !== 'Completed') return res.status(403).json({ error: 'Certificates are available only after authorized course completion' })
+    const certificate = await ensureCertificateDraft(enrollment, req.admin.id)
+    const populated = await Certificate.findById(certificate._id).populate('student course batch enrollment')
+    if (!populated) return res.status(404).json({ error: 'Certificate not found' })
+    res.json(populated)
+  } catch (error) {
+    console.error(`Certificate view failed for enrollment ${req.params.enrollmentId}: ${error.name || 'Error'}: ${error.message || 'Unknown error'}`)
+    res.status(503).json({ error: 'Unable to load the certificate because the database service is unavailable. Please retry.' })
+  }
 })
 
 app.route('/api/certificates').get(async (_req, res) => res.json(await Certificate.find().populate('student course batch enrollment').sort({ createdAt: -1 })))
@@ -678,7 +685,7 @@ app.use((error, _req, res, next) => {
   const message = status === 403 ? 'Origin not allowed' :
     status === 400 ? 'Invalid JSON request body' :
       status === 413 ? 'Request body is too large' : 'Internal server error'
-  if (status >= 500) console.error(`API request failed: ${error.name || 'Error'}`)
+  if (status >= 500) console.error(`API request failed: ${error.name || 'Error'}: ${error.message || 'Unknown error'}`)
   res.status(status).json({ error: message })
 })
 
